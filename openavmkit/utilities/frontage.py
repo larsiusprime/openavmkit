@@ -42,13 +42,15 @@ def calc_shape_frontage(
     min_frontage: float = 0.0,
     max_overlap_frac: float = 0.5,
     close_gaps: float = 0.5,
+    line_sides: str = "both",
+    ray_length_field: str | None = None,
     chunk_size: int = 250_000,
 ) -> pd.DataFrame:
     """Measure how much of each parcel fronts on a set of shapes.
 
     Polygon shapes cast rays outward from their perimeter (holes included, so an
     island's parcels front on the lake around it). Line shapes cast rays to both
-    sides. Each ray credits the first parcel it meets, so a parcel behind another one
+    sides, unless ``line_sides`` says otherwise. Each ray credits the first parcel it meets, so a parcel behind another one
     gets no frontage, and a parcel the shape's edge runs through is credited directly.
 
     Parameters
@@ -81,6 +83,16 @@ def calc_shape_frontage(
         touching, so the sliver between two imperfectly matched pieces of the same
         water body is not mistaken for shore. Lines within this distance of a polygon
         are dropped as duplicates of its edge. Default is 0.5.
+    line_sides : str, optional
+        Which side of line shapes to cast rays to: "both" (the default), or "left" or
+        "right" of the direction each line is drawn in. Use one side for lines that
+        are drawn with a known side facing the parcels (an OpenStreetMap coastline has
+        land on its left), so that a ray is not cast across a narrow channel onto the
+        parcels of the far bank.
+    ray_length_field : str or None, optional
+        A column of ``shapes`` giving each shape its own ray length in meters, for
+        when some shapes sit further from their parcels than others (an open beach
+        against a seawalled canal). Shapes with no value use ``max_ray_length``.
     chunk_size : int, optional
         Number of rays to intersect at a time. Lower it to use less memory.
 
@@ -98,6 +110,8 @@ def calc_shape_frontage(
 
         Parcels with no frontage are absent.
     """
+    if line_sides not in ("both", "left", "right"):
+        raise ValueError(f'line_sides must be "both", "left" or "right", not "{line_sides}".')
     group_fields = list(group_fields or [])
     out_cols = [key] + group_fields + ["frontage", "distance"]
     empty = pd.DataFrame(columns=out_cols)
@@ -119,7 +133,10 @@ def calc_shape_frontage(
     if len(par) == 0:
         return empty
 
-    shp = shapes[group_fields + [shapes.geometry.name]].copy()
+    if ray_length_field is not None and ray_length_field not in shapes.columns:
+        raise ValueError(f'Shapes have no "{ray_length_field}" column of ray lengths.')
+    extra = [ray_length_field] if ray_length_field and ray_length_field not in group_fields else []
+    shp = shapes[group_fields + extra + [shapes.geometry.name]].copy()
     shp = shp[shp.geometry.notna() & ~shp.geometry.is_empty].to_crs(crs)
     shp["geometry_"] = _make_valid(shp.geometry.values)
     shp = shp.set_geometry("geometry_").explode(index_parts=False).reset_index(drop=True)
@@ -146,19 +163,28 @@ def calc_shape_frontage(
     if len(polys) > 0:
         parts.append(_polygon_samples(polys.geometry.values, spacing, union_test, close_gaps))
     if len(lines) > 0:
-        parts.append(_line_samples(lines.geometry.values, spacing, union_test, len(polys)))
+        parts.append(
+            _line_samples(lines.geometry.values, spacing, union_test, len(polys), line_sides)
+        )
     samples = {
         k: np.concatenate([p[k] for p in parts]) for k in ("xy", "normal", "weight", "src")
     }
     # the two rays cast from one point on a line share an id; polygon samples get their own
     n_poly = len(parts[0]["weight"]) if len(polys) > 0 else 0
-    n_line = (len(samples["weight"]) - n_poly) // 2
-    samples["point"] = np.r_[np.arange(n_poly), np.tile(np.arange(n_line), 2) + n_poly]
+    n_sides = 2 if line_sides == "both" else 1
+    n_line = (len(samples["weight"]) - n_poly) // n_sides
+    samples["point"] = np.r_[np.arange(n_poly), np.tile(np.arange(n_line), n_sides) + n_poly]
     if len(samples["weight"]) == 0:
         return empty
 
+    ray_length = max_ray_length
+    if ray_length_field is not None:
+        # polygons come first in `src`, lines after them (see _line_samples)
+        lengths = pd.concat([polys[ray_length_field], lines[ray_length_field]], ignore_index=True)
+        lengths = pd.to_numeric(lengths, errors="coerce").fillna(max_ray_length).values
+        ray_length = lengths[samples["src"]]
     hit_parcel, hit_dist = _cast_rays(
-        samples["xy"], samples["normal"], parcel_geoms, max_ray_length, chunk_size
+        samples["xy"], samples["normal"], parcel_geoms, ray_length, chunk_size
     )
     hit = hit_parcel >= 0
     if not hit.any():
@@ -270,6 +296,32 @@ def _sample_vertices(geoms: np.ndarray, spacing: float, closed: bool) -> dict:
     }
 
 
+def _unique_segments(
+    line_geoms: np.ndarray, directed: bool, max_length: float | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Break lines into their straight segments, keeping one of any that coincide.
+
+    The same line turns up twice in real data (a way listed twice, two features
+    sharing a stretch), and each copy would otherwise be credited as frontage.
+    Returns each segment's start, its end, and the index of the line it came from.
+    With ``directed``, a segment and its reverse are different segments.
+    """
+    if max_length is not None:
+        line_geoms = shapely.segmentize(line_geoms, max_length)
+    xy, src = shapely.get_coordinates(line_geoms, return_index=True)
+    joined = src[1:] == src[:-1]
+    a, b, src = xy[:-1][joined], xy[1:][joined], src[:-1][joined]
+    keep = np.hypot(*(b - a).T) > 0
+    a, b, src = a[keep], b[keep], src[keep]
+    ends = np.round(np.hstack([a, b]), 2)
+    if not directed:
+        flip = (ends[:, 0] > ends[:, 2]) | ((ends[:, 0] == ends[:, 2]) & (ends[:, 1] > ends[:, 3]))
+        ends[flip] = ends[flip][:, [2, 3, 0, 1]]
+    _, first = np.unique(ends, axis=0, return_index=True)
+    first.sort()
+    return a[first], b[first], src[first]
+
+
 def _unit(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.hypot(*vectors.T)[:, None]
 
@@ -301,21 +353,24 @@ def _polygon_samples(
 
 
 def _line_samples(
-    line_geoms: np.ndarray, spacing: float, union_test, src_offset: int
+    line_geoms: np.ndarray, spacing: float, union_test, src_offset: int, sides: str = "both"
 ) -> dict:
-    """Sample lines, once for each side, skipping stretches a polygon already covers."""
-    s = _sample_vertices(line_geoms, spacing, closed=False)
-    xy, weight, src = s["xy"], s["weight"], s["src"] + src_offset
+    """Sample lines, once for each side asked for, skipping stretches a polygon already covers."""
+    a, b, seg_src = _unique_segments(line_geoms, directed=sides != "both")
+    s = _sample_vertices(shapely.linestrings(np.stack([a, b], axis=1)), spacing, closed=False)
+    xy, weight, src = s["xy"], s["weight"], seg_src[s["src"]] + src_offset
     t = _unit(s["tangent"]) if len(xy) else s["tangent"]
     if union_test is not None and len(xy):
         outside = ~shapely.contains_xy(union_test, xy[:, 0], xy[:, 1])
         xy, t, weight, src = xy[outside], t[outside], weight[outside], src[outside]
     left = np.column_stack([-t[:, 1], t[:, 0]])
+    normals = {"both": [left, -left], "left": [left], "right": [-left]}[sides]
+    n = len(normals)
     return {
-        "xy": np.concatenate([xy, xy]),
-        "normal": np.concatenate([left, -left]),
-        "weight": np.concatenate([weight, weight]),
-        "src": np.concatenate([src, src]),
+        "xy": np.concatenate([xy] * n),
+        "normal": np.concatenate(normals),
+        "weight": np.concatenate([weight] * n),
+        "src": np.concatenate([src] * n),
     }
 
 
@@ -323,7 +378,7 @@ def _cast_rays(
     origins: np.ndarray,
     normals: np.ndarray,
     parcel_geoms: np.ndarray,
-    max_ray_length: float,
+    max_ray_length: float | np.ndarray,
     chunk_size: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Find the first parcel along each ray.
@@ -332,13 +387,14 @@ def _cast_rays(
     from the ray's origin to it.
     """
     n = len(origins)
+    lengths = np.broadcast_to(np.asarray(max_ray_length, dtype=float), (n,))
     hit_parcel = np.full(n, -1, dtype=np.int64)
     hit_dist = np.full(n, np.nan)
     tree = STRtree(parcel_geoms)
 
     for start in range(0, n, chunk_size):
         o = origins[start : start + chunk_size]
-        ends = o + normals[start : start + chunk_size] * max_ray_length
+        ends = o + normals[start : start + chunk_size] * lengths[start : start + chunk_size, None]
         rays = shapely.linestrings(np.stack([o, ends], axis=1))
         ray_i, par_i = tree.query(rays, predicate="intersects")
         if len(ray_i) == 0:
@@ -434,3 +490,260 @@ def summarize_shape_frontage(
         out[f"{stem}_name"] = top.drop_duplicates(key).set_index(key)[name_field]
 
     return out.rename_axis(key).reset_index()
+
+
+OCEAN = "ocean"
+BAY = "bay"
+CANAL = "canal"
+
+# Directions, in degrees off the seaward normal, in which openness is probed.
+_FAN = np.radians([-60, -40, -20, 0, 20, 40, 60])
+_FAN_CENTER = [2, 3, 4]
+_OPEN_RUN = 10
+
+
+def classify_coastline(
+    coastline: gpd.GeoDataFrame,
+    canal_max_width: float = 100.0,
+    ocean_min_fetch: float = 20_000.0,
+    ocean_share: float = 0.5,
+    segment_length: float = 20.0,
+    crs: pyproj.CRS | None = None,
+) -> gpd.GeoDataFrame:
+    """Cut a coastline into short pieces and say what kind of water each one faces.
+
+    A coastline separates land from tidal water, but says nothing about *which* water:
+    the open sea, a sheltered bay, or a canal dredged in from it are all the same line.
+    They are told apart here by how open the water in front of each piece is. From each
+    piece a fan of rays is cast seaward, and each ray is followed until it meets land
+    (another stretch of coastline):
+
+    - **canal**: the far shore straight ahead is no more than ``canal_max_width`` away.
+    - **ocean**: at least ``ocean_share`` of the rays travel ``ocean_min_fetch`` without
+      meeting land. A ray that leaves the extent of the coastline counts as not meeting
+      land, so the coastline should extend ``ocean_min_fetch`` beyond the area of
+      interest, or enclosed water near its edge will look open.
+    - **bay**: everything else: bays, sounds, harbors, tidal rivers wider than a canal.
+
+    Parameters
+    ----------
+    coastline : gpd.GeoDataFrame
+        Coastline, drawn in the OpenStreetMap convention: land on the left of the
+        direction of travel, water on the right. Closed ways that were turned into
+        polygons (islands) are read as their outlines.
+    canal_max_width : float, optional
+        Widest water, in meters, that is still a canal. Default is 100.
+    ocean_min_fetch : float, optional
+        Distance in meters a ray must travel over open water for it to count as facing
+        the open sea. Default is 20,000.
+    ocean_share : float, optional
+        Share of a piece's rays that must be open for the piece to be ocean. Default is 0.5.
+    segment_length : float, optional
+        Longest piece to cut the coastline into, in meters. Default is 20.
+    crs : pyproj.CRS or None, optional
+        Projected CRS in meters to work in. Default is a local one for the coastline.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        One row per piece of coastline, in ``crs``, each a two-point line drawn in the
+        coastline's own direction (land on the left), with columns ``type`` ("ocean",
+        "bay" or "canal") and ``width`` (meters of water straight ahead; infinite
+        where no land was met).
+    """
+    crs = crs or _local_crs(coastline)
+    geoms = np.asarray(coastline.geometry.to_crs(crs).values)
+    geoms = geoms[~(shapely.is_missing(geoms) | shapely.is_empty(geoms))]
+    is_area = np.isin(shapely.get_type_id(geoms), [3, 6])
+    geoms[is_area] = shapely.boundary(geoms[is_area])
+    geoms = shapely.get_parts(geoms)
+    geoms = geoms[np.isin(shapely.get_type_id(geoms), [1, 2])]
+    if len(geoms) == 0:
+        return gpd.GeoDataFrame({"type": [], "width": []}, geometry=[], crs=crs)
+
+    a, b, src = _unique_segments(geoms, directed=True, max_length=segment_length)
+    pieces = shapely.linestrings(np.stack([a, b], axis=1))
+    n = len(pieces)
+
+    t = _unit(b - a)
+    seaward = np.column_stack([t[:, 1], -t[:, 0]])
+    # start just off the line, so a ray does not meet the piece it starts from
+    origins = (a + b) / 2 + seaward * 1.0
+
+    def probe(which: np.ndarray, angles: np.ndarray, reaches: list[float]) -> np.ndarray:
+        """Distance to land along each angle of the fan, for the pieces asked for."""
+        k = len(angles)
+        cos, sin = np.cos(angles), np.sin(angles)
+        sea = seaward[which]
+        dirs = np.stack(
+            [sea[:, 0, None] * cos - sea[:, 1, None] * sin, sea[:, 0, None] * sin + sea[:, 1, None] * cos],
+            axis=2,
+        ).reshape(len(which) * k, 2)
+        ray_origins = np.repeat(origins[which], k, axis=0)
+        dist = np.full(len(which) * k, np.inf)
+        todo = np.arange(len(which) * k)
+        # only rays that find nothing are cast again, further
+        for reach in reaches:
+            if len(todo) == 0:
+                break
+            _, d = _cast_rays(ray_origins[todo], dirs[todo], pieces, reach, 50_000)
+            found = ~np.isnan(d)
+            dist[todo[found]] = d[found]
+            todo = todo[~found]
+        return dist.reshape(len(which), k)
+
+    # Most of a developed coast's length is narrow water, which a short look straight
+    # ahead settles.
+    near = min(3 * canal_max_width, ocean_min_fetch)
+    width = np.median(probe(np.arange(n), _FAN[_FAN_CENTER], [near]), axis=1)
+    kind = np.full(n, BAY, dtype=object)
+    is_canal = width <= canal_max_width
+    kind[is_canal] = CANAL
+
+    # Wide water changes character slowly, and looking far is costly: look from one
+    # piece in each run of `_OPEN_RUN` consecutive pieces and let it speak for the run.
+    wide = np.flatnonzero(~is_canal)
+    if len(wide) > 0:
+        new_run = np.r_[True, (src[wide][1:] != src[wide][:-1]) | (np.diff(wide) != 1)]
+        run = np.cumsum(new_run) - 1
+        pos = np.arange(len(wide)) - np.flatnonzero(new_run)[run]
+        block = run * (len(wide) + 1) + pos // _OPEN_RUN
+        _, block_id, block_size = np.unique(block, return_inverse=True, return_counts=True)
+        block_start = np.r_[0, np.cumsum(block_size)[:-1]]
+        spokes = wide[block_start + block_size // 2]
+        reaches = sorted({min(3000.0, ocean_min_fetch), ocean_min_fetch})
+        dist = probe(spokes, _FAN, reaches)
+        is_open = np.mean(dist >= ocean_min_fetch, axis=1) >= ocean_share
+        kind[wide[is_open[block_id]]] = OCEAN
+        far = np.median(dist[:, _FAN_CENTER], axis=1)[block_id]
+        width[wide] = np.where(np.isinf(width[wide]), far, width[wide])
+    return gpd.GeoDataFrame({"type": kind, "width": width}, geometry=pieces, crs=crs)
+
+
+RIVER = "river"
+LAKE = "lake"
+WATERFRONT_TYPES = [OCEAN, BAY, CANAL, RIVER, LAKE]
+
+# What OpenStreetMap's `water=*` tag on a `natural=water` polygon maps to; anything
+# else (lake, pond, reservoir, lagoon, basin, or no tag at all) is a lake.
+_OSM_WATER_TYPES = {
+    "canal": CANAL,
+    "ditch": CANAL,
+    "drain": CANAL,
+    "river": RIVER,
+    "stream": RIVER,
+    "oxbow": RIVER,
+    "rapids": RIVER,
+}
+
+
+def build_waterfront_shapes(
+    coastline: gpd.GeoDataFrame | None,
+    water: gpd.GeoDataFrame | None = None,
+    bays: gpd.GeoDataFrame | None = None,
+    canal_max_width: float = 100.0,
+    ocean_min_fetch: float = 20_000.0,
+    ocean_share: float = 0.5,
+    min_area: float = 500.0,
+    ocean_ray_length: float = 100.0,
+    crs: pyproj.CRS | None = None,
+) -> gpd.GeoDataFrame:
+    """Assemble OpenStreetMap water features into typed shapes to measure frontage along.
+
+    Tidal water has no polygon of its own in OpenStreetMap, only the coastline that
+    bounds it, so the two halves are handled differently:
+
+    - The **coastline** is cut into pieces typed "ocean", "bay" or "canal" by how open
+      the water in front of each is: see :func:`classify_coastline`.
+    - **Inland water** polygons (``natural=water``) are typed by their ``water`` tag:
+      "canal", "river", or else "lake".
+
+    Parameters
+    ----------
+    coastline : gpd.GeoDataFrame or None
+        ``natural=coastline`` ways.
+    water : gpd.GeoDataFrame or None, optional
+        ``natural=water`` features. Only polygons of at least ``min_area`` are used.
+    bays : gpd.GeoDataFrame or None, optional
+        ``natural=bay`` / ``natural=strait`` features. Coastline inside one of their
+        polygons takes its name, and is a bay even if open enough to pass for ocean.
+        A canal stays a canal.
+    canal_max_width, ocean_min_fetch, ocean_share : float, optional
+        Passed to :func:`classify_coastline`.
+    min_area : float, optional
+        Smallest inland water polygon to use, in square meters. Default is 500.
+    ocean_ray_length : float, optional
+        Ray length in meters for "ocean" coastline, written to the ``ray_length``
+        column. An open coast usually has a beach between the mapped waterline and the
+        first parcel, wider than the gap a canal or bay shore has. Default is 100.
+    crs : pyproj.CRS or None, optional
+        Projected CRS in meters for the result. Default is a local one.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        Shapes in ``crs`` with columns ``type`` (one of ``WATERFRONT_TYPES``), ``name``
+        (missing where unnamed) and ``ray_length`` (missing except for ocean). Coastline pieces are lines with land on their
+        left, to be measured with ``line_sides="left"``; inland water is polygons.
+    """
+    frames = [f for f in (coastline, water, bays) if f is not None and len(f) > 0]
+    if crs is None and frames:
+        crs = _local_crs(frames[0])
+    parts = []
+
+    if coastline is not None and len(coastline) > 0:
+        coast = classify_coastline(
+            coastline, canal_max_width, ocean_min_fetch, ocean_share, crs=crs
+        )
+        coast["name"] = None
+        bay_polys = _polygons_only(bays, crs)
+        if len(coast) > 0 and len(bay_polys) > 0:
+            # which bay is the water just off this piece in?
+            a, b = (shapely.get_point(coast.geometry.values, i) for i in (0, 1))
+            a, b = shapely.get_coordinates(a), shapely.get_coordinates(b)
+            t = _unit(b - a)
+            off = (a + b) / 2 + np.column_stack([t[:, 1], -t[:, 0]]) * 5.0
+            tree = STRtree(bay_polys.geometry.values)
+            pt_i, bay_i = tree.query(shapely.points(off), predicate="within")
+            # the smallest bay containing the point is the most specific name
+            order = np.argsort(-shapely.area(bay_polys.geometry.values[bay_i]), kind="stable")
+            names = np.full(len(coast), None, dtype=object)
+            names[pt_i[order]] = _names(bay_polys).values[bay_i[order]]
+            in_bay = np.zeros(len(coast), dtype=bool)
+            in_bay[pt_i] = True
+            coast["name"] = names
+            coast.loc[in_bay & coast["type"].eq(OCEAN).values, "type"] = BAY
+        coast["ray_length"] = np.where(coast["type"].eq(OCEAN), ocean_ray_length, np.nan)
+        parts.append(coast[["type", "name", "ray_length", "geometry"]])
+
+    water_polys = _polygons_only(water, crs)
+    if len(water_polys) > 0:
+        water_polys = water_polys[water_polys.geometry.area >= min_area]
+        tag = water_polys["water"] if "water" in water_polys.columns else pd.Series(index=water_polys.index, dtype=object)
+        kind = tag.map(_OSM_WATER_TYPES).astype(object)
+        inland = gpd.GeoDataFrame(
+            {"type": kind.where(kind.notna(), LAKE).values, "name": _names(water_polys).values},
+            geometry=water_polys.geometry.values,
+            crs=crs,
+        )
+        parts.append(inland)
+
+    if not parts:
+        return gpd.GeoDataFrame({"type": [], "name": [], "ray_length": []}, geometry=[], crs=crs)
+    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
+
+
+def _polygons_only(gdf: gpd.GeoDataFrame | None, crs) -> gpd.GeoDataFrame:
+    if gdf is None or len(gdf) == 0:
+        return gpd.GeoDataFrame(geometry=[], crs=crs)
+    out = gdf[gdf.geometry.geom_type.isin(_POLYGON_TYPES)].to_crs(crs).reset_index(drop=True)
+    return out.set_geometry(_make_valid(out.geometry.values), crs=crs)
+
+
+def _names(gdf: gpd.GeoDataFrame) -> pd.Series:
+    """Feature names, missing where there is none (or only a placeholder for none)."""
+    if "name" not in gdf.columns:
+        return pd.Series(None, index=gdf.index, dtype=object)
+    names = gdf["name"].astype(object)
+    blank = names.isna() | names.astype(str).str.startswith("unnamed_") | names.astype(str).str.strip().eq("")
+    return names.where(~blank, None)

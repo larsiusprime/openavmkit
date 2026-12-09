@@ -311,3 +311,233 @@ def test_frontage_fields_are_classified_as_land_without_listing_them():
     assert numeric <= set(land["numeric"])
     assert "is_waterfront" in land["boolean"]
     assert "waterfront_name" in land["categorical"]
+
+
+# ---- lines with a known side, duplicates, per-shape ray lengths ----
+
+
+def _line(*pts):
+    return LineString([(X0 + x, Y0 + y) for x, y in pts])
+
+
+def test_one_sided_lines_do_not_reach_across_a_narrow_channel():
+    # a 20 m channel drawn as two banks, each with land on its left; the lots stand
+    # 2 m back from the mapped banks, so a ray toward the water has nothing to stop it
+    banks = _gdf([_line((0, 20), (100, 20)), _line((100, 0), (0, 0))])
+    parcels = _parcels({"north": _box(0, 22, 100, 50), "south": _box(0, -30, 100, -2)})
+    both = _frontage(calc_shape_frontage(parcels, banks))
+    left = _frontage(calc_shape_frontage(parcels, banks, line_sides="left"))
+    assert both["north"] == pytest.approx(200, abs=3)  # its own bank, and the far one
+    assert left["north"] == pytest.approx(100, abs=1.5)
+    assert left["south"] == pytest.approx(100, abs=1.5)
+    with pytest.raises(ValueError, match="line_sides"):
+        calc_shape_frontage(parcels, banks, line_sides="up")
+
+
+def test_a_line_listed_twice_is_counted_once():
+    shore = _line((0, 20), (40, 20), (100, 20))
+    part = _line((40, 20), (100, 20))  # a second feature sharing a stretch
+    parcels = _parcels({"north": _box(0, 20, 100, 50)})
+    for sides in ("both", "left"):
+        f = _frontage(calc_shape_frontage(parcels, _gdf([shore, shore, part]), line_sides=sides))
+        assert f["north"] == pytest.approx(100, abs=1.5)
+
+
+def test_ray_length_can_differ_per_shape():
+    shapes = _gdf(
+        [_line((0, 0), (100, 0)), _line((200, 0), (300, 0))],
+        reach=[100.0, None],
+    )
+    # both lots sit 60 m back from their shore
+    parcels = _parcels({"beach": _box(0, 60, 100, 90), "other": _box(200, 60, 300, 90)})
+    f = _frontage(calc_shape_frontage(parcels, shapes, ray_length_field="reach"))
+    assert f["beach"] == pytest.approx(100, abs=1.5)
+    assert "other" not in f  # falls back to max_ray_length, which does not reach
+
+
+# ---- telling ocean, bay and canal apart along a coastline ----
+
+from openavmkit.utilities.frontage import build_waterfront_shapes, classify_coastline
+
+
+def _coast():
+    """A west-facing coast, 30 km long, drawn southward (land on the left, to the east).
+
+    Cut into it are a canal 40 m wide and 2 km long, and a bay 3 km wide and 6 km deep.
+    """
+    return _line(
+        (0, 30_000),
+        (0, 22_000), (2_000, 22_000), (2_000, 21_960), (0, 21_960),  # canal
+        (0, 15_000), (6_000, 15_000), (6_000, 12_000), (0, 12_000),  # bay
+        (0, 0),
+    )
+
+
+def _type_at(pieces, x, y):
+    from shapely.geometry import Point
+
+    return pieces.loc[pieces.distance(Point(X0 + x, Y0 + y)).idxmin(), "type"]
+
+
+def test_coastline_is_typed_by_how_open_the_water_is():
+    pieces = classify_coastline(_gdf([_coast()]))
+    assert set(pieces["type"]) == {"ocean", "bay", "canal"}
+    assert _type_at(pieces, 0, 26_000) == "ocean"
+    assert _type_at(pieces, 0, 5_000) == "ocean"
+    assert _type_at(pieces, 1_000, 22_000) == "canal"  # north bank
+    assert _type_at(pieces, 1_000, 21_960) == "canal"  # south bank
+    assert _type_at(pieces, 3_000, 15_000) == "bay"  # side of the bay
+    assert _type_at(pieces, 6_000, 13_500) == "bay"  # head of the bay, facing its mouth
+    # the pieces are the coastline, cut up: nothing lost, nothing doubled
+    assert pieces.length.sum() == pytest.approx(_coast().length, rel=1e-6)
+    doubled = classify_coastline(_gdf([_coast(), _coast()]))
+    assert len(doubled) == len(pieces)
+
+
+def test_thresholds_move_the_lines_between_types():
+    coast = _gdf([_coast()])
+    narrow = classify_coastline(coast, canal_max_width=30)
+    assert _type_at(narrow, 1_000, 22_000) == "bay"  # a 40 m canal is no longer a canal
+    wide = classify_coastline(coast, canal_max_width=3_500)
+    assert _type_at(wide, 3_000, 15_000) == "canal"  # and a 3 km bay now is one
+    near = classify_coastline(coast, ocean_min_fetch=2_000)
+    assert _type_at(near, 6_000, 13_500) == "ocean"  # 6 km of water passes for open sea
+
+
+def test_islands_mapped_as_polygons_are_read_as_coastline():
+    # a closed coastline way arrives as a polygon; land is inside it (counter-clockwise)
+    island = Polygon([(X0, Y0), (X0 + 400, Y0), (X0 + 400, Y0 + 300), (X0, Y0 + 300)])
+    pieces = classify_coastline(_gdf([island]))
+    assert set(pieces["type"]) == {"ocean"}
+    parcels = _parcels({"on_island": _box(0, 0, 200, 300)})
+    f = _frontage(calc_shape_frontage(parcels, pieces, line_sides="left"))
+    assert f["on_island"] == pytest.approx(200 + 300 + 200, abs=4)
+
+
+def _osm_water():
+    lake = _gdf(
+        [_box(8_000, 20_000, 8_200, 20_200), _box(8_000, 21_000, 8_400, 21_020), _box(9_000, 0, 9_010, 10)],
+        water=["lake", "canal", None],
+        name=["lake_lee", "unnamed_frontage_water", None],
+    )
+    return lake
+
+
+def test_waterfront_shapes_combine_coastline_inland_water_and_bay_names():
+    bays = _gdf([_box(-500, 11_500, 6_500, 15_500), _box(-5_000, 24_000, 100, 28_000)], name=["big_bay", "open_bight"])
+    shapes = build_waterfront_shapes(_gdf([_coast()]), _osm_water(), bays)
+    assert list(shapes.columns) == ["type", "name", "ray_length", "geometry"]
+
+    polys = shapes[shapes.geom_type == "Polygon"]
+    assert sorted(polys["type"]) == ["canal", "lake"]  # the 100 m2 pond is too small
+    assert polys.set_index("type").loc["lake", "name"] == "lake_lee"
+    assert polys.set_index("type").loc["canal", "name"] is None  # a placeholder is no name
+
+    lines = shapes[shapes.geom_type == "LineString"]
+    assert _type_at(lines, 3_000, 15_000) == "bay"
+    in_bay = lines[lines["name"] == "big_bay"]
+    assert set(in_bay["type"]) == {"bay"}
+    # open coast inside a mapped bay is that bay; elsewhere it is still ocean
+    bight = lines[lines["name"] == "open_bight"]
+    assert len(bight) > 0 and set(bight["type"]) == {"bay"}
+    assert _type_at(lines, 0, 5_000) == "ocean"
+    assert lines.loc[lines["type"] == "ocean", "ray_length"].eq(100).all()
+    assert lines.loc[lines["type"] != "ocean", "ray_length"].isna().all()
+
+    assert build_waterfront_shapes(None, None, None).empty
+
+
+class _FakeOSM:
+    """Stands in for the OpenStreetMap service: no network in tests."""
+
+    def __init__(self, things):
+        self.things = things
+        self.asked = []
+
+    def get_features(self, thing, bbox, settings, use_cache=True, gdf=None):
+        self.asked.append((thing, settings["osm_tags"], bbox))
+        return self.things.get(thing, gpd.GeoDataFrame())
+
+
+def test_builtin_osm_waterfront_enrichment(tmp_path, monkeypatch):
+    from openavmkit import data
+
+    monkeypatch.chdir(tmp_path)
+    osm = _FakeOSM(
+        {
+            "frontage_coastline": _gdf([_coast()]).to_crs("EPSG:4326"),
+            "frontage_water": _osm_water().to_crs("EPSG:4326"),
+        }
+    )
+    monkeypatch.setattr(data, "init_service_openstreetmap", lambda *a, **k: osm)
+
+    parcels = _parcels(
+        {
+            "canal_lot": _box(1_000, 22_000, 1_030, 22_040),
+            "beach_lot": _box(60, 5_000, 100, 5_050),  # 60 m of beach in front of it
+            "bay_lot": _box(3_000, 15_000, 3_050, 15_040),
+            "lake_lot": _box(8_200, 20_050, 8_240, 20_100),
+            "inland": _box(12_000, 5_000, 12_050, 5_050),
+        }
+    )
+    entry = {"osm": True}
+    s = _settings(entry)
+    fs = s["data"]["process"]["enrich"]["frontage"]
+    out = _enrich_df_frontage(parcels, fs, {}, s, use_cache=True).set_index("key")
+
+    assert out["osm_waterfront_type"].to_dict() == {
+        "canal_lot": "canal", "beach_lot": "ocean", "bay_lot": "bay", "lake_lot": "lake", "inland": "NONE",
+    }
+    assert out.loc["canal_lot", "osm_waterfront_canal_ft"] == pytest.approx(30 * FT, abs=3 * FT)
+    assert out.loc["beach_lot", "osm_waterfront_ocean_ft"] == pytest.approx(50 * FT, abs=3 * FT)
+    assert out.loc["lake_lot", "osm_waterfront_name"] == "lake_lee"
+    assert out.loc["bay_lot", "osm_waterfront_name"] == "UNNAMED"
+    assert out["osm_is_waterfront"].sum() == 4
+    # every type has its column, whether or not this place has that kind of water
+    for t in ("ocean", "bay", "canal", "river", "lake"):
+        assert f"osm_waterfront_{t}_ft" in out.columns
+    assert out["osm_waterfront_river_ft"].eq(0).all()
+
+    # the coastline is fetched well beyond the parcels, to judge openness; inland water is not
+    asked = {thing: bbox for thing, _, bbox in osm.asked}
+    assert asked["frontage_coastline"][0] < asked["frontage_water"][0]
+    assert {t for t, _, _ in osm.asked} == {"frontage_coastline", "frontage_water", "frontage_bays"}
+
+    # classified without being listed anywhere
+    df = out.reset_index()
+    assert "osm_waterfront_canal_ft" in get_fields_numeric(s, df)
+    assert "osm_waterfront_type" in get_fields_categorical(s, df)
+    assert "osm_is_waterfront" in get_fields_boolean(s, df)
+
+    # a second run is served from the cache without asking OpenStreetMap again
+    n = len(osm.asked)
+    again = _enrich_df_frontage(parcels, fs, {}, s, use_cache=True)
+    assert len(osm.asked) == n
+    assert again["osm_is_waterfront"].sum() == 4
+
+
+def test_other_osm_features_need_tags_and_empty_results_are_skipped(tmp_path, monkeypatch):
+    from openavmkit import data
+
+    monkeypatch.chdir(tmp_path)
+    course = _gdf([_box(0, 0, 100, 100)], name=["pine_links"]).to_crs("EPSG:4326")
+    osm = _FakeOSM({"frontage_golf_course": course})
+    monkeypatch.setattr(data, "init_service_openstreetmap", lambda *a, **k: osm)
+    parcels = _parcels({"on_course": _box(100, 0, 130, 100), "off": _box(500, 0, 530, 100)})
+    s = _settings({})
+
+    fs = {"enabled": True, "golf_course": {"osm": True, "osm_tags": {"leisure": ["golf_course"]}}}
+    out = _enrich_df_frontage(parcels, fs, {}, s).set_index("key")
+    assert out["osm_is_golf_course"].to_dict() == {"on_course": True, "off": False}
+    assert out.loc["on_course", "osm_golf_course_name"] == "pine_links"
+
+    with pytest.raises(ValueError, match="osm_tags"):
+        _enrich_df_frontage(parcels, {"enabled": True, "golf_course": {"osm": True}}, {}, s)
+    with pytest.raises(ValueError, match="pick one"):
+        _enrich_df_frontage(parcels, {"enabled": True, "x": {"osm": True, "source": "y"}}, {}, s)
+
+    # OpenStreetMap has nothing here: warn and add nothing, rather than fail the run
+    fs = {"enabled": True, "waterfront": {"osm": True}}
+    with pytest.warns(UserWarning, match="no water"):
+        out = _enrich_df_frontage(parcels, fs, {}, s)
+    assert list(out.columns) == list(parcels.columns)
