@@ -646,6 +646,7 @@ def build_waterfront_shapes(
     ocean_share: float = 0.5,
     min_area: float = 500.0,
     ocean_ray_length: float = 100.0,
+    canal_min_aspect: float = 15.0,
     crs: pyproj.CRS | None = None,
 ) -> gpd.GeoDataFrame:
     """Assemble OpenStreetMap water features into typed shapes to measure frontage along.
@@ -656,7 +657,8 @@ def build_waterfront_shapes(
     - The **coastline** is cut into pieces typed "ocean", "bay" or "canal" by how open
       the water in front of each is: see :func:`classify_coastline`.
     - **Inland water** polygons (``natural=water``) are typed by their ``water`` tag:
-      "canal", "river", or else "lake".
+      "canal", "river", or else "lake". Many have no ``water`` tag at all, and those
+      are typed by shape: long and thin is a "canal", anything else a "lake".
 
     Parameters
     ----------
@@ -676,6 +678,11 @@ def build_waterfront_shapes(
         Ray length in meters for "ocean" coastline, written to the ``ray_length``
         column. An open coast usually has a beach between the mapped waterline and the
         first parcel, wider than the gap a canal or bay shore has. Default is 100.
+    canal_min_aspect : float, optional
+        How many times longer than it is wide an inland water polygon with no
+        ``water`` tag must be to be a canal rather than a lake. Length and width are
+        those of the rectangle with the polygon's area and perimeter, so a branching
+        canal system counts by its total length. Default is 15.
     crs : pyproj.CRS or None, optional
         Projected CRS in meters for the result. Default is a local one.
 
@@ -721,8 +728,15 @@ def build_waterfront_shapes(
         water_polys = water_polys[water_polys.geometry.area >= min_area]
         tag = water_polys["water"] if "water" in water_polys.columns else pd.Series(index=water_polys.index, dtype=object)
         kind = tag.map(_OSM_WATER_TYPES).astype(object)
+        kind = kind.where(kind.notna(), LAKE)
+        # the rectangle with this area and perimeter: its sides are the polygon's
+        # typical width and its length along that width
+        area, perimeter = water_polys.geometry.area.values, water_polys.geometry.length.values
+        width = (perimeter - np.sqrt(np.maximum(perimeter**2 - 16 * area, 0))) / 4
+        elongated = area / np.maximum(width, 1e-9) ** 2 >= canal_min_aspect
+        kind = kind.where(~(tag.isna().values & elongated), CANAL)
         inland = gpd.GeoDataFrame(
-            {"type": kind.where(kind.notna(), LAKE).values, "name": _names(water_polys).values},
+            {"type": kind.values, "name": _names(water_polys).values},
             geometry=water_polys.geometry.values,
             crs=crs,
         )

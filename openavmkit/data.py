@@ -1989,6 +1989,7 @@ _WATERFRONT_PARAMS = [
     "ocean_share",
     "min_area",
     "ocean_ray_length",
+    "canal_min_aspect",
 ]
 
 

@@ -541,3 +541,23 @@ def test_other_osm_features_need_tags_and_empty_results_are_skipped(tmp_path, mo
     with pytest.warns(UserWarning, match="no water"):
         out = _enrich_df_frontage(parcels, fs, {}, s)
     assert list(out.columns) == list(parcels.columns)
+
+
+def test_untagged_inland_water_is_typed_by_shape():
+    water = _gdf(
+        [
+            _box(0, 0, 2_000, 30),  # long and thin, untagged
+            _box(0, 1_000, 300, 1_200),  # compact, untagged
+            _box(0, 2_000, 2_000, 2_030),  # long and thin, but tagged a reservoir
+            _box(0, 3_000, 300, 3_200),  # compact, but tagged a canal
+        ],
+        water=[None, None, "reservoir", "canal"],
+    )
+    shapes = build_waterfront_shapes(None, water)
+    assert list(shapes["type"]) == ["canal", "lake", "lake", "canal"]
+    # the threshold is how many times longer than wide: 2000 / 30 is about 67
+    assert build_waterfront_shapes(None, water, canal_min_aspect=100)["type"].iloc[0] == "lake"
+    # with no `water` column at all, everything is untagged
+    assert list(build_waterfront_shapes(None, water.drop(columns="water"))["type"]) == [
+        "canal", "lake", "canal", "lake",
+    ]

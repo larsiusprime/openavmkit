@@ -1119,7 +1119,9 @@ All five per-type columns are always present, `0` where a place has no such wate
 
 OpenStreetMap maps water in two unlike ways, and each needs its own treatment.
 
-**Inland water** is polygons tagged `natural=water`, and the `water=*` tag says what each is: `canal` (also `ditch`, `drain`) is a **canal**; `river` (also `stream`, `oxbow`, `rapids`) is a **river**; anything else — `lake`, `pond`, `reservoir`, `lagoon`, `basin`, or no tag — is a **lake**. Polygons smaller than `min_area` are ignored.
+**Inland water** is polygons tagged `natural=water`, and the `water=*` tag says what each is: `canal` (also `ditch`, `drain`) is a **canal**; `river` (also `stream`, `oxbow`, `rapids`) is a **river**; any other value — `lake`, `pond`, `reservoir`, `lagoon`, `basin` — is a **lake**. Polygons smaller than `min_area` are ignored.
+
+A great many water polygons carry **no `water` tag at all** (about half of them in Lee County, FL, including most of its canals), so those are typed **by shape**: one at least `canal_min_aspect` times longer than it is wide is a **canal**, anything else a **lake**. Length and width here are those of the rectangle with the polygon's area and perimeter, which means a branching canal system mapped as one polygon counts by its total length, not its outline. An explicit tag is always believed over shape — including a canal system someone tagged `water=lake`, which will come out `lake`.
 
 **Tidal water has no polygon at all.** The sea is simply whatever lies on the water side of the `natural=coastline` line — and that one line runs unbroken along the open beach, around every bay, up the tidal rivers, and in and out of every saltwater canal dredged in from them. Nothing in its tags says which is which. So the coastline is cut into pieces about 20 m long, and each piece is typed by **how open the water in front of it is**. A fan of seven rays is cast seaward from the piece, across 120°, and each is followed until it meets land (another stretch of coastline):
 
@@ -1143,6 +1145,7 @@ Know what the three tidal types do and do not mean:
 | `ocean_min_fetch` | `20000` | **Meters** a ray must cross without meeting land to count as facing the open sea. Raise it if a large bay is being called ocean; lower it if a coast sheltered by distant islands is being called bay. Also how far beyond the parcels the coastline is downloaded. |
 | `ocean_share` | `0.5` | Share of a piece's seven rays that must be open for it to be ocean. |
 | `ocean_ray_length` | `100` | **Meters.** Ray length for ocean frontage, in place of `max_ray_length`: an open coast usually has a beach between the mapped waterline and the first lot, wider than the gap along a canal or a bay. |
+| `canal_min_aspect` | `15` | How many times longer than wide an untagged inland water polygon must be to be a canal rather than a lake. Lower it if canals are coming out as lakes; raise it if long, narrow lakes are coming out as canals. |
 | `min_area` | `500` | **Square meters.** Smallest inland water polygon used. |
 
 The general keys in the table above (`min_frontage`, `max_ray_length`, `spacing`, …) apply as well.
@@ -1156,7 +1159,7 @@ The general keys in the table above (`min_frontage`, `max_ray_length`, `spacing`
 
 #### Checking the result
 
-If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, and river lots, both from the county's own open-water polygons and from OpenStreetMap's coastline; and of the parcels the OpenStreetMap coastline reached, 95% of those the assessor calls canal-front came out `canal`, 93% of its Gulf-front came out `ocean`, and 84% of its bay-front came out `bay`. Where the two disagree, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
+If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry flagged 91,000 of 560,000 parcels, reaching 79–94% of the lots the assessor records as canal-front; and of the 79,000 flagged parcels the assessor also assigns a kind of water, the type agreed for 91% (canal lots 91–97% `canal`, lake lots 88% `lake`, Gulf lots 88% `ocean`, bay lots 63% `bay`). Typing inland water by tag alone, without the shape rule, got half of those canal and lake lots right. Where the two disagree, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
 
 ---
 
