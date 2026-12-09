@@ -614,6 +614,84 @@ def get_area_stats_fields(s: dict, df: pd.DataFrame = None) -> dict:
     return out
 
 
+def get_frontage_stem(feature: str, config: dict) -> str:
+    """
+    Get the stem that names the columns of one ``data.process.enrich.frontage`` entry.
+
+    Parameters
+    ----------
+    feature : str
+        The entry's id (its key under ``data.process.enrich.frontage``)
+    config : dict
+        The entry's settings
+
+    Returns
+    -------
+    str
+        The id itself for shapes the user supplied, or the id prefixed with "osm_" for
+        shapes fetched from OpenStreetMap
+    """
+    return f"osm_{feature}" if config.get("osm", False) else feature
+
+
+def get_frontage_fields(s: dict, df: pd.DataFrame = None) -> dict:
+    """
+    Get the fields that the frontage enrichment (``data.process.enrich.frontage``)
+    produces, classified by kind. All of them pertain to land.
+
+    Frontage columns are named after the ids and feature types in the user's own
+    settings and shapefiles, so they cannot be listed in the settings template; this
+    derives their classification from the settings instead.
+
+    Parameters
+    ----------
+    s : dict
+        Settings dictionary
+    df : pd.DataFrame
+        Your dataset. The per-type frontage columns can only be found with one, since
+        the types come from the shapes; without it only the fixed columns are returned.
+
+    Returns
+    -------
+    dict
+        Dictionary with keys "numeric", "categorical" and "boolean", each a list of
+        field names
+    """
+    out = {"numeric": [], "categorical": [], "boolean": []}
+    frontage = s.get("data", {}).get("process", {}).get("enrich", {}).get("frontage", {})
+    if not isinstance(frontage, dict):
+        return out
+    unit = get_short_distance_unit(s) or "ft"
+    for feature, config in frontage.items():
+        if not isinstance(config, dict):
+            continue
+        stem = get_frontage_stem(feature, config)
+        numeric = [f"{stem}_frontage_{unit}"]
+        if df is not None:
+            numeric += [
+                c for c in df.columns
+                if isinstance(c, str)
+                and c.startswith(f"{stem}_")
+                and c.endswith(f"_{unit}")
+                and c not in numeric
+            ]
+        out["numeric"] += numeric
+        out["categorical"] += [f"{stem}_type", f"{stem}_name"]
+        out["boolean"].append(get_frontage_flag(feature, config))
+    if df is not None:
+        out = {k: [f for f in v if f in df.columns] for k, v in out.items()}
+    return out
+
+
+def get_frontage_flag(feature: str, config: dict) -> str:
+    """
+    Get the name of the boolean column saying whether a parcel fronts on the shapes of
+    one ``data.process.enrich.frontage`` entry: ``is_<id>``, or ``osm_is_<id>`` for
+    shapes fetched from OpenStreetMap.
+    """
+    return f"osm_is_{feature}" if config.get("osm", False) else f"is_{feature}"
+
+
 def get_fields_land(s: dict, df: pd.DataFrame = None) -> dict:
     """
     Get all fields in the given dataframe that are classified in settings as pertaining to land.
@@ -635,6 +713,8 @@ def get_fields_land(s: dict, df: pd.DataFrame = None) -> dict:
           - "boolean": list of boolean fields
     """
     fields_land = _get_fields(s, "land", df)
+    for kind, fields in get_frontage_fields(s, df).items():
+        fields_land[kind] = fields_land[kind] + fields
     fields_unclassified = _get_unclassified_fields(s, df)
 
     for field in fields_unclassified:
@@ -838,6 +918,9 @@ def get_fields_boolean(
     if "other" in types:
         bools += s.get("field_classification", {}).get("other", {}).get(field_type, [])
 
+    if "land" in types:
+        bools += [f for f in get_frontage_fields(s, df)["boolean"] if f not in bools]
+
     if df is not None:
         bools = [bool for bool in bools if bool in df]
     return bools
@@ -912,6 +995,12 @@ def get_fields_categorical(
         if meta["kind"] == "categorical" and meta["bucket"] in types and name not in cats:
             cats.append(name)
 
+    if "land" in types:
+        frontage = get_frontage_fields(s, df)
+        kinds = ["categorical", "boolean"] if include_boolean else ["categorical"]
+        for kind in kinds:
+            cats += [f for f in frontage[kind] if f not in cats]
+
     if df is not None:
         cats = [cat for cat in cats if cat in df]
     return cats
@@ -967,6 +1056,12 @@ def get_fields_numeric(
     for name, meta in get_area_stats_fields(s, df).items():
         if meta["kind"] == "numeric" and meta["bucket"] in types and name not in nums:
             nums.append(name)
+
+    if "land" in types:
+        frontage = get_frontage_fields(s, df)
+        kinds = ["numeric", "boolean"] if include_boolean else ["numeric"]
+        for kind in kinds:
+            nums += [f for f in frontage[kind] if f not in nums]
 
     if df is not None:
         nums = [num for num in nums if num in df]

@@ -355,3 +355,82 @@ def _cast_rays(
         hit_dist[start + first["ray"].values] = first["dist"].values
 
     return hit_parcel, hit_dist
+
+
+_M_TO_FT = 3.28084
+
+NO_FRONTAGE = "NONE"
+UNNAMED = "UNNAMED"
+
+
+def summarize_shape_frontage(
+    frontage: pd.DataFrame,
+    stem: str,
+    unit: str = "ft",
+    types: list[str] | None = None,
+    type_field: str | None = None,
+    name_field: str | None = None,
+    min_frontage: float = 3.0,
+    key: str = "key",
+) -> pd.DataFrame:
+    """Turn the output of :func:`calc_shape_frontage` into one row of columns per parcel.
+
+    Parameters
+    ----------
+    frontage : pd.DataFrame
+        Output of :func:`calc_shape_frontage`, grouped by ``type_field`` and/or
+        ``name_field`` if those are given.
+    stem : str
+        What to call the columns: see Returns.
+    unit : str, optional
+        "ft" or "m": the unit to report frontage in. Default is "ft".
+    types : list[str] or None, optional
+        Every type that should get a column, whether or not any parcel fronts on it.
+    type_field : str or None, optional
+        Column of ``frontage`` holding each feature's type.
+    name_field : str or None, optional
+        Column of ``frontage`` holding each feature's name.
+    min_frontage : float, optional
+        Total frontage in meters below which a parcel is treated as not fronting at
+        all. Default is 3.0.
+    key : str, optional
+        Name of the parcel key column. Default is "key".
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per fronting parcel, with columns:
+
+        - ``key``
+        - ``<stem>_frontage_<unit>``: total frontage
+        - ``<stem>_<type>_<unit>``: frontage on each type (with ``type_field``)
+        - ``<stem>_type``: the type the parcel has the most frontage on (with ``type_field``)
+        - ``<stem>_name``: the name of the feature the parcel has the most frontage on
+          (with ``name_field``)
+    """
+    mult = _M_TO_FT if unit == "ft" else 1.0
+    col_total = f"{stem}_frontage_{unit}"
+    df = frontage.copy()
+
+    total = df.groupby(key)["frontage"].sum()
+    total = total[total >= min_frontage]
+    df = df[df[key].isin(total.index)]
+    out = pd.DataFrame({col_total: total * mult})
+
+    if type_field is not None:
+        by_type = df.groupby([key, type_field])["frontage"].sum()
+        wide = by_type.unstack(type_field)
+        for t in sorted(set(types or []) | set(wide.columns)):
+            col = wide[t] if t in wide.columns else 0.0
+            out[f"{stem}_{t}_{unit}"] = col
+            out[f"{stem}_{t}_{unit}"] = out[f"{stem}_{t}_{unit}"].fillna(0.0) * mult
+        top = by_type.reset_index().sort_values("frontage", ascending=False)
+        out[f"{stem}_type"] = top.drop_duplicates(key).set_index(key)[type_field]
+
+    if name_field is not None:
+        df[name_field] = df[name_field].fillna(UNNAMED)
+        by_name = df.groupby([key, name_field])["frontage"].sum().reset_index()
+        top = by_name.sort_values("frontage", ascending=False)
+        out[f"{stem}_name"] = top.drop_duplicates(key).set_index(key)[name_field]
+
+    return out.rename_axis(key).reset_index()

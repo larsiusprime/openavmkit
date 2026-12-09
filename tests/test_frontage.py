@@ -181,3 +181,133 @@ def test_nothing_to_measure_returns_an_empty_frame():
     assert out.empty
     assert list(out.columns) == ["key", "frontage", "distance"]
     assert calc_shape_frontage(parcels, _gdf([])).empty
+
+
+# ---- the settings-driven enrichment (data.process.enrich.frontage) ----
+
+from openavmkit.data import _enrich_df_frontage, enrich_df_frontage
+from openavmkit.utilities.settings import (
+    get_fields_boolean,
+    get_fields_categorical,
+    get_fields_land,
+    get_fields_numeric,
+)
+
+FT = 3.28084
+
+
+def _water():
+    return _gdf(
+        [_box(0, 0, 100, 20), _box(0, 60, 100, 80), _box(300, 0, 400, 100)],
+        NAME=["Able Canal", None, "Lake Lee"],
+        KIND=["Canal", "Canal", "LAKE / POND"],
+    )
+
+
+def _lots():
+    return _parcels(
+        {
+            "between": _box(20, 20, 70, 60),  # both canals
+            "south": _box(0, -30, 100, 0),  # the named canal only
+            "lakeside": _box(400, 0, 430, 100),
+            "inland": _box(150, 150, 200, 200),
+            "sliver": _box(100, -30, 150, 0),  # touches the canal at one corner
+        }
+    )
+
+
+def _settings(entry, units="imperial"):
+    return {
+        "locality": {"units": units},
+        "data": {"process": {"enrich": {"frontage": {"enabled": True, "waterfront": entry}}}},
+    }
+
+
+def test_enrichment_adds_total_per_type_flag_type_and_name():
+    entry = {"source": "water", "type_field": "KIND", "name_field": "NAME"}
+    s = _settings(entry)
+    out = enrich_df_frontage(_lots(), _water(), "waterfront", s, entry).set_index("key")
+
+    assert out.loc["between", "waterfront_frontage_ft"] == pytest.approx(100 * FT, abs=3 * FT)
+    assert out.loc["between", "waterfront_canal_ft"] == pytest.approx(100 * FT, abs=3 * FT)
+    assert out.loc["between", "waterfront_lake_pond_ft"] == 0
+    assert out.loc["lakeside", "waterfront_lake_pond_ft"] == pytest.approx(100 * FT, abs=3 * FT)
+    assert out.loc["lakeside", "waterfront_type"] == "lake_pond"
+    assert out.loc["lakeside", "waterfront_name"] == "Lake Lee"
+    assert out.loc["south", "waterfront_name"] == "Able Canal"
+
+    assert out["is_waterfront"].to_dict() == {
+        "between": True, "south": True, "lakeside": True, "inland": False, "sliver": False,
+    }
+    # parcels with no frontage get explicit values, not missing ones
+    for key in ("inland", "sliver"):
+        assert out.loc[key, "waterfront_frontage_ft"] == 0
+        assert out.loc[key, "waterfront_canal_ft"] == 0
+        assert out.loc[key, "waterfront_type"] == "NONE"
+        assert out.loc[key, "waterfront_name"] == "NONE"
+    assert not out.isna().any().any()
+
+
+def test_enrichment_reports_meters_for_metric_localities_and_maps_types():
+    entry = {"source": "water", "type_field": "KIND", "type_map": {"LAKE / POND": "lake"}}
+    s = _settings(entry, units="metric")
+    out = enrich_df_frontage(_lots(), _water(), "waterfront", s, entry).set_index("key")
+    assert out.loc["lakeside", "waterfront_lake_m"] == pytest.approx(100, abs=3)
+    assert "waterfront_name" not in out.columns
+
+
+def test_plain_shapes_need_no_type_or_name():
+    entry = {"source": "water"}
+    out = enrich_df_frontage(_lots(), _water(), "water", _settings(entry), entry)
+    new = sorted(set(out.columns) - {"key", "geometry"})
+    assert new == ["is_water", "water_frontage_ft"]
+
+
+def test_settings_driven_enrichment_reads_the_users_own_shapes(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    entry = {"source": "water", "type_field": "KIND", "name_field": "NAME"}
+    s = _settings(entry)
+    fs = s["data"]["process"]["enrich"]["frontage"]
+    lots = _lots()
+
+    first = _enrich_df_frontage(lots, fs, {"water": _water()}, s, use_cache=True)
+    assert first.set_index("key").loc["south", "is_waterfront"]
+    # a second run comes from the cache and matches
+    again = _enrich_df_frontage(lots, fs, {"water": _water()}, s, use_cache=True)
+    assert again.drop(columns="geometry").equals(first.drop(columns="geometry"))
+
+    # disabled, or an entry switched off: nothing is added
+    off = _enrich_df_frontage(lots, {**fs, "enabled": False}, {"water": _water()}, s)
+    assert list(off.columns) == list(lots.columns)
+    off = _enrich_df_frontage(lots, {"enabled": True, "waterfront": {**entry, "enabled": False}}, {}, s)
+    assert list(off.columns) == list(lots.columns)
+
+
+def test_misconfigured_entries_say_what_is_wrong():
+    s = _settings({})
+    for entry, dataframes, match in [
+        ({"source": "nope"}, {}, "could not find a dataframe"),
+        ({}, {}, 'either an "osm" or a "source"'),
+        ({"source": "water", "type_field": "nope"}, {"water": _water()}, "do not have"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            _enrich_df_frontage(_lots(), {"enabled": True, "waterfront": entry}, dataframes, s)
+
+
+def test_frontage_fields_are_classified_as_land_without_listing_them():
+    entry = {"source": "water", "type_field": "KIND", "name_field": "NAME"}
+    s = _settings(entry)
+    df = enrich_df_frontage(_lots(), _water(), "waterfront", s, entry)
+
+    numeric = {"waterfront_frontage_ft", "waterfront_canal_ft", "waterfront_lake_pond_ft"}
+    assert numeric <= set(get_fields_numeric(s, df))
+    assert numeric <= set(get_fields_numeric(s, df, types=["land"]))
+    assert not numeric & set(get_fields_numeric(s, df, types=["impr"]))
+    assert {"waterfront_type", "waterfront_name"} <= set(get_fields_categorical(s, df))
+    assert "is_waterfront" in get_fields_boolean(s, df)
+    assert "waterfront_type" not in get_fields_numeric(s, df)
+
+    land = get_fields_land(s, df)
+    assert numeric <= set(land["numeric"])
+    assert "is_waterfront" in land["boolean"]
+    assert "waterfront_name" in land["categorical"]

@@ -998,6 +998,98 @@ Condos are one instance of a more general situation: **the valuation unit is fin
 
 What you generally *cannot* recover this way is **within-structure vertical position** (which floor a unit is on, view): borrowed geometry is the ground footprint, identical for every unit in the building, and most assessor extracts have no floor field. That's usually an acceptable loss — the dominant locational signal is *which building / where on the map*, which the borrowed footprint captures — but be explicit about it rather than assuming a floor effect is in the data.
 
+### 4.13 Frontage along shapes — `data.process.enrich.frontage`
+
+Tags every parcel with **how much of it fronts on a set of shapes** you supply: a waterbodies layer, a coastline, a golf course, a park, a greenbelt. Where the distance enrichment (§ 4.5) answers "how far is this parcel from water?", this answers "how many feet of water does this parcel actually sit on?" — a waterfront lot and the lot behind it are a few feet apart in distance, and worlds apart in value.
+
+- **Activation** — presence of the `frontage` key, **plus** `frontage.enabled = true` (defaults to `false`)
+- **Source** — `_enrich_df_frontage` / `enrich_df_frontage` in [openavmkit/data.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/data.py); the geometry is `calc_shape_frontage` in [openavmkit/utilities/frontage.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/utilities/frontage.py)
+- **Performance** — about a minute for 560,000 parcels against a county's worth of shoreline. Cached per entry; the cache is rebuilt when the entry's settings or its shapes change.
+
+#### How it works
+
+It is the street-frontage algorithm (§ 4.7), pointed at arbitrary shapes instead of road centerlines:
+
+1. Sample points are laid along the **perimeter** of every shape, one every `spacing` meters.
+2. From each point a ray of `max_ray_length` meters is cast **away from the shape**: outward from a polygon (including outward from its holes, so the lots on an island front on the lake around it), and to both sides of a line.
+3. Each ray credits **the first parcel it meets**, and only that one. A parcel's frontage is the length of perimeter credited to it.
+
+What follows from that:
+
+- **The lot behind a waterfront lot gets nothing**, however close it is: the ray stops at the first parcel.
+- **A gap between the shape and the parcel is bridged** as long as it is shorter than `max_ray_length`: a seawall, a beach, a strip of unparcelled right-of-way, a shoreline drawn a few meters off. If a *parcel* fills that gap (a common-area strip along the bank, say), that parcel gets the frontage and the lots behind it do not — which is true to the ground, but worth knowing.
+- **A lot platted out into the water** (to the canal's centerline, as many canal lots are) is credited directly, wherever the shape's edge crosses it.
+- **A parcel that *is* the water** — a canal right-of-way parcel, a submerged lot — would otherwise be the first thing every ray meets and swallow all the frontage. Any parcel more than `max_overlap_frac` inside the polygon shapes is treated as part of the shape instead: it gets no frontage and rays pass through it.
+- **One body mapped as several polygons** (a long canal in sections, a river meeting a bay) has seams where the pieces touch. Seams are not shore, and cast no rays; `close_gaps` extends that to pieces that almost touch.
+- **Lines and polygons can be mixed.** A stretch of line lying inside or along a polygon is dropped as a duplicate of the polygon's edge, and a line running through a parcel counts that stretch once, not once per side.
+
+#### Settings
+
+Each key under `frontage` other than `enabled` is one set of shapes. Its id names the output columns.
+
+```json
+{
+  "data": {
+    "load": {
+      "waterbodies": {
+        "filename": "waterbodies.shp",
+        "load": { "WB_TYPE": "WB_TYPE", "WB_NAME": "WB_NAME" }
+      },
+      "golf": { "filename": "golf_courses.parquet" }
+    },
+    "process": {
+      "enrich": {
+        "frontage": {
+          "enabled": true,
+          "waterfront": {
+            "source": "waterbodies",
+            "type_field": "WB_TYPE",
+            "type_map": { "GULF OF MEXICO": "gulf", "SALTWATER CANAL": "canal", "FRESHWATER CANAL": "canal" },
+            "name_field": "WB_NAME"
+          },
+          "golf_course": { "source": "golf" }
+        }
+      }
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `source` | — | Id of a dataframe loaded under `data.load.<id>` holding the shapes: any file with geometry (shapefile, GeoPackage, GeoParquet), polygons and/or lines, in any CRS. Required. |
+| `enabled` | `true` | Set `false` to skip this entry. |
+| `type_field` | none | A column of the shapes saying what kind each is (gulf / bay / canal / lake …). Frontage is then also broken out per type. Values are turned into column-safe slugs (`"Lake / Pond"` → `lake_pond`); missing values become `other`. |
+| `type_map` | none | Renames or merges raw `type_field` values before they are slugged, e.g. to fold several canal codes into one `canal` type. Values not listed are kept as they are. |
+| `name_field` | none | A column of the shapes holding each one's name. The parcel is then tagged with the name of the shape it fronts on most. |
+| `min_frontage` | `3.0` | **Meters.** A parcel with less total frontage than this is treated as having none: it discards lots that merely touch the shape at a corner. |
+| `max_ray_length` | `25.0` | **Meters.** The widest gap between the shape's edge and a parcel that still counts as fronting. Raise it where the shapes are loosely drawn or a wide beach lies between the two; lower it to be stricter. |
+| `spacing` | `1.0` | **Meters** between sample points. Frontage is accurate to roughly one spacing per corner; smaller is slower. |
+| `max_overlap_frac` | `0.5` | Parcels with more than this share of their area inside the shapes are treated as part of the shape. `1.0` turns the rule off. |
+| `close_gaps` | `0.5` | **Meters.** Shapes closer together than about twice this are treated as touching. |
+
+Lengths in the *settings* are always meters, as for street frontage. The *output* is in your locality's unit (`locality.units`): feet for imperial, meters for metric.
+
+#### What you get
+
+For an entry with id `<id>` (shown for `waterfront`, imperial):
+
+| Column | Kind | Meaning |
+|---|---|---|
+| `<id>_frontage_ft` | numeric | Total frontage. `0` for parcels with none. |
+| `is_<id>` | boolean | Whether the parcel fronts on the shapes at all (`is_waterfront`). |
+| `<id>_<type>_ft` | numeric | Frontage on each type (`waterfront_canal_ft`, `waterfront_gulf_ft`, …). One column per type present in the shapes, `0` where the parcel has none. Only with `type_field`. |
+| `<id>_type` | categorical | The type the parcel has the most frontage on; `NONE` for parcels with no frontage. Only with `type_field`. |
+| `<id>_name` | categorical | Name of the shape the parcel has the most frontage on; `UNNAMED` if that shape has no name, `NONE` for parcels with no frontage. Only with `name_field`. |
+
+Nothing is ever left missing, so these need no `data.process.fill` rule. All of them are **classified automatically as land fields** (numeric / boolean / categorical as above): the column names depend on your ids and your shapes' types, so they are derived from the `frontage` settings rather than listed in `field_classification`. Add them to a model's `ind_vars` like any other field.
+
+An id that would produce a column the data already has is an error; pick another id.
+
+#### Checking the result
+
+If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way against the county's open-water polygons matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, and river lots. Where the two disagree, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
+
 ---
 
 ## 5. Data cleaning & validation

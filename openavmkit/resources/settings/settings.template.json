@@ -26,6 +26,21 @@
 						"nearest_m": 250
 					}
 				},
+				"__frontage": {
+					"__doc": "Optional. Tags every parcel with how much of it fronts on shapes you supply (water bodies, a coastline, a golf course), by casting rays outward from the shapes' perimeters and crediting the first parcel each ray meets. Each key other than 'enabled' is one set of shapes; 'source' is the id of a dataframe loaded under data.load. Lengths in these settings are meters; output is in the locality's unit. See advanced_settings.md 4.13.",
+					"__doc_columns": "For id 'waterfront' (imperial): waterfront_frontage_ft, is_waterfront, and with type_field waterfront_<type>_ft + waterfront_type, with name_field waterfront_name. Classified as land fields automatically.",
+					"__example": {
+						"enabled": true,
+						"waterfront": {
+							"source": "waterbodies",
+							"type_field": "WB_TYPE",
+							"type_map": { "SALTWATER CANAL": "canal", "FRESHWATER CANAL": "canal" },
+							"name_field": "WB_NAME",
+							"min_frontage": 3.0,
+							"max_ray_length": 25.0
+						}
+					}
+				},
 				"__area_stats": {
 					"__doc": "Optional 'neighborhood enrichment'. Computes per-location summary statistics of the chosen fields and stamps them onto every parcel as area_stat_<location>_<field>_<stat> columns (e.g. area_stat_neighborhood_bldg_area_finished_sqft_mean). A quantized counterpart to spatial_lag; run it in the modeling stage after cleaning, sales scrutiny, and the train/test split. Derived columns are auto-classified (numeric/categorical, land/impr/other) by inheriting their base field's classification, so models discover them automatically.",
 					"__doc_leakage": "Sale-derived fields (sale_price and its variants) are aggregated over TRAINING valid sales only; all other fields are aggregated over the full universe. Set exclude_test_keys: true to additionally drop test-key parcels from every aggregation (strict out-of-sample hygiene; off by default).",

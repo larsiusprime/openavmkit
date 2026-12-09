@@ -100,6 +100,8 @@ from openavmkit.utilities.settings import (
     get_center,
     get_dupes,
     get_short_distance_unit,
+    get_frontage_stem,
+    get_frontage_flag,
     area_unit,
     _get_sales,
     _simulate_removed_buildings,
@@ -113,6 +115,11 @@ from openavmkit.utilities.census import (
     null_jam_values,
 )
 from openavmkit.utilities.openstreetmap import init_service_openstreetmap
+from openavmkit.utilities.frontage import (
+    calc_shape_frontage,
+    summarize_shape_frontage,
+    NO_FRONTAGE,
+)
 from openavmkit.utilities.overture import init_service_overture
 from openavmkit.utilities.dem import init_service_dem, bbox_in_usgs_coverage, pad_bbox
 from openavmkit.inference import perform_spatial_inference
@@ -1287,6 +1294,17 @@ def _enrich_data(
                 use_cache=True,
             )
 
+        # handle frontage along shapes (waterfront etc.) for universe if enabled
+        if "frontage" in s_enrich:
+            df_univ = _enrich_df_frontage(
+                df_univ,
+                s_enrich.get("frontage", {}),
+                dataframes,
+                settings,
+                verbose=verbose,
+                use_cache=True,
+            )
+
         # handle USGS 3DEP DEM enrichment for universe if enabled
         if "dem" in s_enrich:
             df_univ = _enrich_df_dem(
@@ -1951,6 +1969,230 @@ def _enrich_df_distances(
     except Exception as e:
         warnings.warn(f"Failed to enrich with OpenStreetMap data: {str(e)}")
         return df
+
+
+_FRONTAGE_PARAMS = [
+    "spacing",
+    "max_ray_length",
+    "max_overlap_frac",
+    "close_gaps",
+]
+
+
+def enrich_df_frontage(
+    df_in: gpd.GeoDataFrame,
+    shapes: gpd.GeoDataFrame,
+    feature: str,
+    settings: dict,
+    config: dict | None = None,
+    verbose: bool = False,
+) -> gpd.GeoDataFrame:
+    """Tag every parcel with how much frontage it has on a set of shapes.
+
+    Rays are cast outward from the perimeter of the shapes (or to both sides of line
+    shapes), and each ray credits the first parcel it meets, so only parcels that
+    actually face the shape get frontage: see
+    :func:`openavmkit.utilities.frontage.calc_shape_frontage`.
+
+    Parameters
+    ----------
+    df_in : gpd.GeoDataFrame
+        Parcels, with a ``key`` column.
+    shapes : gpd.GeoDataFrame
+        The shapes to measure frontage along: polygons, lines, or both.
+    feature : str
+        An id for these shapes, which names the output columns ("waterfront", say).
+    settings : dict
+        Settings dictionary. Decides the unit (feet or meters) of the output.
+    config : dict or None, optional
+        Options, the same as one entry of ``data.process.enrich.frontage`` in the
+        settings: ``type_field``, ``type_map``, ``name_field``, ``min_frontage``,
+        ``spacing``, ``max_ray_length``, ``max_overlap_frac``, ``close_gaps``. Lengths
+        are in meters.
+    verbose : bool, optional
+        If True, prints progress information. Default is False.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        The parcels with these columns added, where ``<stem>`` is ``feature`` (or
+        ``osm_<feature>`` if ``config`` says the shapes are from OpenStreetMap):
+
+        - ``<stem>_frontage_<unit>``: total frontage, 0 for parcels with none
+        - ``is_<feature>`` (``osm_is_<feature>``): whether the parcel fronts on the shapes
+        - ``<stem>_<type>_<unit>``: frontage on each type of shape (with ``type_field``)
+        - ``<stem>_type``: the type the parcel has most frontage on (with ``type_field``)
+        - ``<stem>_name``: the name of the shape the parcel has most frontage on (with
+          ``name_field``)
+    """
+    config = config or {}
+    stem = get_frontage_stem(feature, config)
+    col_flag = get_frontage_flag(feature, config)
+    unit = get_short_distance_unit(settings) or "ft"
+    type_field = config.get("type_field")
+    name_field = config.get("name_field")
+    min_frontage = config.get("min_frontage", 3.0)
+
+    for field in (type_field, name_field):
+        if field is not None and field not in shapes.columns:
+            raise ValueError(
+                f'Frontage entry "{feature}" names a field "{field}" that its shapes '
+                f"do not have. They have: {[c for c in shapes.columns if c != 'geometry']}"
+            )
+
+    shp = shapes
+    types = None
+    if type_field is not None:
+        shp = shapes.copy()
+        raw = shp[type_field]
+        type_map = config.get("type_map")
+        if type_map:
+            raw = raw.map(lambda v: type_map.get(v, type_map.get(str(v), v)))
+        slugs = _clean_series(raw.fillna("other"))
+        shp[type_field] = slugs.where(slugs.ne(""), "other")
+        types = sorted(shp[type_field].unique())
+
+    group_fields = [f for f in (type_field, name_field) if f is not None]
+    params = {k: config[k] for k in _FRONTAGE_PARAMS if k in config}
+    if verbose:
+        print(f"--> Casting rays from {len(shp)} {feature} shapes...")
+    long = calc_shape_frontage(df_in, shp, group_fields=group_fields, **params)
+    wide = summarize_shape_frontage(
+        long,
+        stem,
+        unit=unit,
+        types=types,
+        type_field=type_field,
+        name_field=name_field,
+        min_frontage=min_frontage,
+    )
+    if verbose:
+        print(f"    {len(wide)} parcels front on {feature}")
+
+    # every expected column is present even when nothing fronts, so the schema is stable
+    col_total = f"{stem}_frontage_{unit}"
+    numeric = [col_total] + [f"{stem}_{t}_{unit}" for t in (types or [])]
+    text = [f"{stem}_type"] * (type_field is not None) + [f"{stem}_name"] * (
+        name_field is not None
+    )
+    for col in numeric:
+        if col not in wide.columns:
+            wide[col] = 0.0
+    for col in text:
+        if col not in wide.columns:
+            wide[col] = NO_FRONTAGE
+
+    new_cols = [c for c in wide.columns if c != "key"] + [col_flag]
+    clash = [c for c in new_cols if c in df_in.columns]
+    if clash:
+        raise ValueError(
+            f'Frontage entry "{feature}" would overwrite existing columns {clash}. '
+            f"Give the entry a different id."
+        )
+
+    df_out = df_in.merge(wide, on="key", how="left")
+    for col in numeric:
+        df_out[col] = df_out[col].fillna(0.0)
+    for col in text:
+        df_out[col] = df_out[col].astype("object").fillna(NO_FRONTAGE).astype(str)
+    df_out[col_flag] = df_out[col_total].gt(0)
+    return df_out
+
+
+def _enrich_df_frontage(
+    df_in: pd.DataFrame | gpd.GeoDataFrame,
+    frontage_settings: dict,
+    dataframes: dict[str, pd.DataFrame],
+    settings: dict,
+    verbose: bool = False,
+    use_cache: bool = False,
+) -> pd.DataFrame | gpd.GeoDataFrame:
+    """Enrich parcels with their frontage on each of the sets of shapes configured
+    under ``data.process.enrich.frontage``.
+    """
+    if not frontage_settings.get("enabled", False):
+        if verbose:
+            print(
+                "Frontage enrichment disabled. To enable it, add "
+                "`data.process.enrich.frontage.enabled = true` to your settings file."
+            )
+        return df_in
+
+    if not isinstance(df_in, gpd.GeoDataFrame):
+        warnings.warn("DataFrame is not a GeoDataFrame, skipping frontage enrichment")
+        return df_in
+
+    entries = {
+        k: v
+        for k, v in frontage_settings.items()
+        if isinstance(v, dict) and v.get("enabled", True)
+    }
+
+    df = df_in
+    for i, (feature, config) in enumerate(entries.items()):
+        progress.report(
+            "frontage",
+            message=f"{feature.replace('_', ' ').capitalize()} ({i + 1} of {len(entries)})",
+            sub=i / max(1, len(entries)),
+        )
+        if verbose:
+            print(f"Enriching with {feature} frontage...")
+
+        shapes = _get_frontage_shapes(feature, config, dataframes)
+
+        bounds = [round(float(b), 6) for b in shapes.total_bounds] if len(shapes) else []
+        signature = {
+            "config": config,
+            "unit": get_short_distance_unit(settings),
+            "shapes": len(shapes),
+            "bounds": bounds,
+        }
+        stem = get_frontage_stem(feature, config)
+        if use_cache:
+            df_cached = get_cached_df(df, f"frontage/{stem}", "key", signature)
+            if df_cached is not None:
+                if verbose:
+                    print("--> found cached data")
+                df = df_cached
+                continue
+
+        df_new = enrich_df_frontage(df, shapes, feature, settings, config, verbose)
+        if use_cache:
+            write_cached_df(df, df_new, f"frontage/{stem}", "key", signature)
+        df = df_new
+
+    return df
+
+
+def _get_frontage_shapes(
+    feature: str, config: dict, dataframes: dict[str, pd.DataFrame]
+) -> gpd.GeoDataFrame:
+    """Get the shapes for one frontage entry: the user's own file, or OpenStreetMap."""
+    source = config.get("source")
+    if config.get("osm", False):
+        raise ValueError(
+            f'Frontage entry "{feature}": shapes from OpenStreetMap are not supported '
+            f'yet. Give it a "source" instead.'
+        )
+    if not source:
+        raise ValueError(
+            f'Frontage entry "{feature}" must have either an "osm" or a "source" field.'
+        )
+    shapes = dataframes.get(source)
+    if shapes is None:
+        raise ValueError(
+            f'Frontage entry "{feature}": could not find a dataframe with id "{source}". '
+            f"It must be loaded under data.load.{source}."
+        )
+    if not isinstance(shapes, gpd.GeoDataFrame) or shapes.geometry.name not in shapes:
+        raise ValueError(
+            f'Frontage entry "{feature}": dataframe "{source}" has no geometry.'
+        )
+    if shapes.crs is None:
+        raise ValueError(
+            f'Frontage entry "{feature}": dataframe "{source}" has no CRS.'
+        )
+    return shapes
 
 
 _STREETS_CACHE_PATH = "in/osm/streets.parquet"
