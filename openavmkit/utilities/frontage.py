@@ -55,6 +55,7 @@ def calc_shape_frontage(
     through_depth: float = 15.0,
     share_common_land: bool = True,
     line_sides_field: str | None = None,
+    share_field: str | None = None,
 ) -> pd.DataFrame:
     """Measure how much of each parcel fronts on a set of shapes.
 
@@ -133,6 +134,12 @@ def calc_shape_frontage(
         that mix lines drawn with a known side facing the parcels (a coastline) with
         lines that have parcels on both sides (the centerline of a ditch). Shapes
         with no value use ``line_sides``.
+    share_field : str or None, optional
+        A column of ``shapes`` saying, true or false, whether frontage on each shape
+        is passed on by ``share_common_land``, for when that holds for some shapes
+        and not others (the units of a building on the bay share its shore; the lots
+        of a subdivision do not all front on its pond). Shapes with no value are
+        shared.
 
     Returns
     -------
@@ -179,7 +186,13 @@ def calc_shape_frontage(
         raise ValueError(f'Shapes have no "{ray_length_field}" column of ray lengths.')
     if line_sides_field is not None and line_sides_field not in shapes.columns:
         raise ValueError(f'Shapes have no "{line_sides_field}" column of line sides.')
-    extra = [f for f in (ray_length_field, line_sides_field) if f and f not in group_fields]
+    if share_field is not None and share_field not in shapes.columns:
+        raise ValueError(f'Shapes have no "{share_field}" column of what to share.')
+    extra = [
+        f
+        for f in dict.fromkeys((ray_length_field, line_sides_field, share_field))
+        if f and f not in group_fields
+    ]
     shp = shapes[group_fields + extra + [shapes.geometry.name]].copy()
     shp = shp[shp.geometry.notna() & ~shp.geometry.is_empty].to_crs(crs)
     shp["geometry_"] = _make_valid(shp.geometry.values)
@@ -252,6 +265,12 @@ def calc_shape_frontage(
         }
     )
     df["through"] = df["frontage"].where(hit_through, 0.0)
+    df["_shareable"] = df["frontage"]
+    if share_field is not None:
+        # polygons come first in `src`, lines after them (see _line_samples)
+        given = pd.concat([polys[share_field], lines[share_field]], ignore_index=True)
+        kept_back = given.notna().values & ~given.fillna(True).astype(bool).values
+        df["_shareable"] = df["frontage"].where(~kept_back[df["_src"].values], 0.0)
     # a line running through a parcel reaches it from both sides: count that stretch once
     df = df.sort_values("distance").drop_duplicates(["_point", "_parcel"])
     by = ["_parcel"]
@@ -263,7 +282,12 @@ def calc_shape_frontage(
         by += group_fields
     agg = (
         df.groupby(by, dropna=False, sort=True)
-        .agg(frontage=("frontage", "sum"), distance=("distance", "min"), through=("through", "sum"))
+        .agg(
+            frontage=("frontage", "sum"),
+            distance=("distance", "min"),
+            through=("through", "sum"),
+            _shareable=("_shareable", "sum"),
+        )
         .reset_index()
     )
     agg["shared"] = 0.0
@@ -523,15 +547,17 @@ def _cast_rays(
 
 def _share_host_frontage(agg: pd.DataFrame, hosts: pd.DataFrame, area: np.ndarray) -> pd.DataFrame:
     """Give parcels with no real frontage of their own that of the parcel they lie in:
-    the smallest one that has some, where they lie in several."""
-    total = agg.groupby("_parcel")["frontage"].sum()
-    fronting = total.index[total >= _OWN_FRONTAGE]
-    pairs = hosts[hosts["host"].isin(fronting) & ~hosts["parcel"].isin(fronting)]
+    the smallest one that has some to share, where they lie in several."""
+    total = agg.groupby("_parcel")[["frontage", "_shareable"]].sum()
+    fronting = total.index[total["frontage"] >= _OWN_FRONTAGE]
+    sharing = total.index[total["_shareable"] >= _OWN_FRONTAGE]
+    pairs = hosts[hosts["host"].isin(sharing) & ~hosts["parcel"].isin(fronting)]
     if len(pairs) == 0:
         return agg
     pairs = pairs.assign(host_area=area[pairs["host"].values])
     pairs = pairs.sort_values("host_area").drop_duplicates("parcel")
-    given = pairs[["parcel", "host"]].merge(agg, left_on="host", right_on="_parcel")
+    given = pairs[["parcel", "host"]].merge(agg[agg["_shareable"] > 0], left_on="host", right_on="_parcel")
+    given["frontage"] = given["_shareable"]
     given["_parcel"] = given["parcel"]
     given["shared"] = given["frontage"]
     given["through"] = 0.0
@@ -870,6 +896,7 @@ def build_waterfront_shapes(
     canal_min_aspect: float = 15.0,
     canal_min_slenderness: float = 8.0,
     waterway_ray_length: float = 30.0,
+    share_types: list[str] | None = None,
     crs: pyproj.CRS | None = None,
 ) -> gpd.GeoDataFrame:
     """Assemble OpenStreetMap water features into typed shapes to measure frontage along.
@@ -939,6 +966,12 @@ def build_waterfront_shapes(
     waterway_ray_length : float, optional
         Ray length in meters for waterways, measured from their centerline, so it has
         to cover half the water's width as well as its bank. Default is 30.
+    share_types : list of str or None, optional
+        The types whose frontage a parcel passes on to the parcels inside it (see
+        ``share_common_land`` of :func:`calc_shape_frontage`), written to the
+        ``share`` column. Default is every type but "lake": the units of a building
+        on the Gulf or a canal are waterfront, but the common land of a subdivision
+        with a pond in it would make every one of its lots lakefront.
     crs : pyproj.CRS or None, optional
         Projected CRS in meters for the result. Default is a local one.
 
@@ -947,11 +980,13 @@ def build_waterfront_shapes(
     gpd.GeoDataFrame
         Shapes in ``crs`` with columns ``type`` (one of ``WATERFRONT_TYPES``), ``name``
         (missing where unnamed), ``ray_length`` (missing where the default will do),
-        ``sides`` (for lines) and ``review`` (why the type is in doubt; missing where
-        it is not). Coastline pieces are lines with land on their left and ``sides``
+        ``sides`` (for lines), ``share`` (whether the type is one of ``share_types``)
+        and ``review`` (why the type is in doubt; missing where it is not). Coastline pieces are lines with land on their left and ``sides``
         "left"; waterways are lines with ``sides`` "both"; inland water is polygons.
-        Measure them with ``line_sides_field="sides"``.
+        Measure them with ``line_sides_field="sides"`` and ``share_field="share"``.
     """
+    if share_types is None:
+        share_types = [t for t in WATERFRONT_TYPES if t != LAKE]
     frames = [f for f in (coastline, water, bays, waterways) if f is not None and len(f) > 0]
     if crs is None and frames:
         crs = _local_crs(frames[0])
@@ -1056,9 +1091,13 @@ def build_waterfront_shapes(
 
     if not parts:
         return gpd.GeoDataFrame(
-            {"type": [], "name": [], "ray_length": [], "sides": [], "review": []}, geometry=[], crs=crs
+            {"type": [], "name": [], "ray_length": [], "sides": [], "share": [], "review": []},
+            geometry=[],
+            crs=crs,
         )
-    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
+    out = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
+    out["share"] = out["type"].isin(share_types)
+    return out
 
 
 def _polygons_only(gdf: gpd.GeoDataFrame | None, crs) -> gpd.GeoDataFrame:

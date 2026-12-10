@@ -1986,6 +1986,7 @@ _FRONTAGE_PARAMS = [
     "through_depth",
     "share_common_land",
     "line_sides_field",
+    "share_field",
 ]
 
 # Options of the built-in OpenStreetMap waterfront entry, passed to build_waterfront_shapes
@@ -1998,6 +1999,7 @@ _WATERFRONT_PARAMS = [
     "canal_min_aspect",
     "canal_min_slenderness",
     "waterway_ray_length",
+    "share_types",
 ]
 
 
@@ -2030,7 +2032,7 @@ def enrich_df_frontage(
         Options, the same as one entry of ``data.process.enrich.frontage`` in the
         settings: ``type_field``, ``type_map``, ``name_field``, ``review_field``,
         ``review_share``, ``mixed_share``, ``min_frontage``, ``spacing``, ``max_ray_length``, ``max_overlap_frac``, ``close_gaps``,
-        ``line_sides``, ``through_depth``, ``share_common_land``. Lengths are in meters.
+        ``line_sides``, ``through_depth``, ``share_common_land``, ``share_field``. Lengths are in meters.
     verbose : bool, optional
         If True, prints progress information. Default is False.
 
@@ -2308,6 +2310,7 @@ def _get_frontage_shapes_osm(
         "types": WATERFRONT_TYPES,
         "line_sides_field": "sides",
         "ray_length_field": "ray_length",
+        "share_field": "share",
     }
     return shapes, config
 

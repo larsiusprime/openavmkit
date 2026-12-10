@@ -1077,6 +1077,7 @@ Each key under `frontage` other than `enabled` is one set of shapes. Its id name
 | `line_sides` | `"both"` | For line shapes: cast rays to `"both"` sides, or only to the `"left"` or `"right"` of the direction each line is drawn in. Use one side when your lines are drawn with a known side facing the parcels, so a ray is not cast across a narrow channel onto the far bank's lots. Coincident lines (the same line listed twice) are counted once either way. |
 | `ray_length_field` | none | A column of the shapes giving each shape its own ray length in meters, overriding `max_ray_length` for it: for when some shapes sit further from their parcels than others. |
 | `line_sides_field` | none | A column of the shapes giving each line its own `line_sides` (`"both"`, `"left"` or `"right"`), for a file that mixes one-sided lines (a shoreline) with two-sided ones (the centerline of a ditch). Shapes with no value use `line_sides`. |
+| `share_field` | none | A true/false column of the shapes saying whether frontage on each shape is passed on by `share_common_land`, for when units should share some shapes' frontage and not others'. Shapes with no value are shared. The built-in waterfront sets this itself, from `share_types`. |
 
 Lengths in the *settings* are always meters, as for street frontage. The *output* is in your locality's unit (`locality.units`): feet for imperial, meters for metric.
 
@@ -1109,11 +1110,11 @@ Parcel layers draw condominiums in ways that defeat a ray looking for "the first
 
 1. **Stacked parcels are reached together.** Parcels a ray enters at the same place are not in each other's way; every unit on the footprint is credited.
 2. **A parcel is not in the way of the parcels inside it.** A ray crosses the common land to the footprints within it, however deep the land in front of them is (up to the ray's length). The common land is credited too. "Inside" means at least 90% within a parcel at least half as large again.
-3. **Units share in their common land's frontage** (`share_common_land`). A parcel with no frontage of its own, inside a parcel that has some, is given that parcel's: the building at the back of the complex, 200 m from the beach, is on a beachfront property. This is how the Lee County assessor treats them — where a condominium's common land fronts the Gulf, a bay, a river or a canal, 78–99% of the units in it carry that water as an amenity, with no relation to how far from the shore the building stands. Such parcels are marked `common_land` in `<id>_review`. Set `share_common_land` to `false` to credit only what rays reach.
+3. **Units share in their common land's frontage** (`share_common_land`). A parcel with no frontage of its own, inside a parcel that has some, is given that parcel's: the building at the back of the complex, 200 m from the beach, is on a beachfront property. This is how the Lee County assessor treats them — where a condominium's common land fronts the Gulf, a bay, a river or a canal, 78–99% of the units in it carry that water as an amenity, with no relation to how far from the shore the building stands. Such parcels are marked `common_land` in `<id>_review`. Set `share_common_land` to `false` to credit only what rays reach. With `share_field`, only the frontage on shapes marked true is passed on; the built-in waterfront uses it to share every type but `lake` (`share_types`), because the larger parcel a lot lies inside is as often a subdivision's common tract with a retention pond somewhere in it as a condominium on a lake.
 
 **Each unit gets the whole frontage, not a share of it**: every unit of a 100-unit tower with 200 ft on the Gulf shows 200 ft, the same figure as the common land. That makes the frontage columns a property of the *site*, which is what they can honestly measure; do not sum them across units, and in a model prefer the flag and the type for condominiums, or divide by the number of units yourself.
 
-On Lee County, these rules raised the share of the assessor's water-amenity condominium units that were found from 13% to 89%. They also bring in the units of every complex with a pond on its common land — about 30,000 there that the assessor records no water for, nearly all `lake` — which is why they are flagged.
+On Lee County, these rules raised the share of the assessor's water-amenity condominium units that were found from 13% to 77% (to 88% with lake frontage shared as well). Sharing lake frontage is off in the built-in waterfront because of what else it brought in: about 16,700 parcels the assessor records no water for, of which a check against aerial photographs found fewer than one in five to be on the water. The parcels that do share frontage were right no more often in that check, on a small sample, but most of them are ones the assessor also counts as waterfront; they are flagged all the same.
 
 #### Flagging doubtful parcels for review
 
@@ -1197,6 +1198,7 @@ Know what the three tidal types do and do not mean:
 | `canal_min_slenderness` | `8` | The second test for the same polygons: area divided by the square of the widest point. Raise it if ragged-shored lakes are coming out as canals; lower it if canal systems with a wide basin somewhere in them are coming out as lakes. |
 | `min_area` | `500` | **Square meters.** Smallest inland water polygon used. |
 | `waterway_ray_length` | `30` | **Meters.** Ray length for waterway centerlines, in place of `max_ray_length`. It is measured from the middle of the water, so it has to cover half the water's width as well as its bank. |
+| `share_types` | every type but `lake` | The types whose frontage the parcels inside a fronting parcel share in (`share_common_land`). Lakes are left out because a subdivision's common tract with a retention pond in it would make every lot inside it lakefront. Add `"lake"` to share those too. |
 
 The general keys in the table above (`min_frontage`, `max_ray_length`, `spacing`, …) apply as well.
 

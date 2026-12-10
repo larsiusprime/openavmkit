@@ -458,7 +458,7 @@ def _osm_water():
 def test_waterfront_shapes_combine_coastline_inland_water_and_bay_names():
     bays = _gdf([_box(-500, 11_500, 6_500, 15_500), _box(-5_000, 24_000, 100, 28_000)], name=["big_bay", "open_bight"])
     shapes = build_waterfront_shapes(_gdf([_coast()]), _osm_water(), bays)
-    assert list(shapes.columns) == ["type", "name", "ray_length", "sides", "review", "geometry"]
+    assert list(shapes.columns) == ["type", "name", "ray_length", "sides", "review", "geometry", "share"]
 
     polys = shapes[shapes.geom_type == "Polygon"]
     assert sorted(polys["type"]) == ["canal", "lake"]  # the 100 m2 pond is too small
@@ -750,6 +750,37 @@ def test_stacked_units_each_get_the_frontage_of_their_shared_footprint():
         assert out.loc[unit, "frontage"] == pytest.approx(60, abs=1.5)
         assert out.loc[unit, "through"] == 0
     assert out.loc["next_door", "frontage"] == pytest.approx(40, abs=1.5)
+
+
+def test_common_land_shares_only_the_frontage_its_shapes_allow():
+    # common land with a canal on one side and a pond on the other, and a building in the middle
+    pond = _box(0, 120, 100, 160)
+    parcels = _parcels({"common": _box(0, 20, 100, 120), "unit": _box(40, 60, 60, 80)})
+    shapes = _gdf([CANAL, pond], kind=["canal", "lake"], share=[True, False])
+    out = calc_shape_frontage(parcels, shapes, group_fields=["kind"], share_field="share")
+    out = out.set_index(["key", "kind"])["frontage"]
+    assert out[("common", "canal")] == pytest.approx(100, abs=1.5)
+    assert out[("common", "lake")] == pytest.approx(100, abs=1.5)
+    assert out[("unit", "canal")] == pytest.approx(100, abs=1.5)
+    assert ("unit", "lake") not in out.index
+
+    # with only the pond to front on, the unit gets nothing
+    out = calc_shape_frontage(parcels, shapes.iloc[[1]], group_fields=["kind"], share_field="share")
+    assert set(out["key"]) == {"common"}
+    # and without the column, everything is shared
+    out = calc_shape_frontage(parcels, shapes, group_fields=["kind"])
+    assert out.set_index(["key", "kind"]).loc[("unit", "lake"), "frontage"] == pytest.approx(100, abs=1.5)
+
+    with pytest.raises(ValueError, match="share"):
+        calc_shape_frontage(parcels, shapes, share_field="missing")
+
+
+def test_waterfront_shapes_share_every_type_but_lake_by_default():
+    water = _gdf([_box(0, 0, 100, 100), _box(200, 0, 1200, 20)], water=["lake", "canal"]).assign(natural="water")
+    shapes = build_waterfront_shapes(None, water).set_index("type")
+    assert shapes["share"].to_dict() == {"lake": False, "canal": True}
+    shapes = build_waterfront_shapes(None, water, share_types=["lake"]).set_index("type")
+    assert shapes["share"].to_dict() == {"lake": True, "canal": False}
 
 
 def test_units_inside_common_land_are_reached_through_it():
