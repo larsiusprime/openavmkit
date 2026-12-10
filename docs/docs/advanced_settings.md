@@ -1076,6 +1076,7 @@ Each key under `frontage` other than `enabled` is one set of shapes. Its id name
 | `close_gaps` | `0.5` | **Meters.** Shapes closer together than about twice this are treated as touching. |
 | `line_sides` | `"both"` | For line shapes: cast rays to `"both"` sides, or only to the `"left"` or `"right"` of the direction each line is drawn in. Use one side when your lines are drawn with a known side facing the parcels, so a ray is not cast across a narrow channel onto the far bank's lots. Coincident lines (the same line listed twice) are counted once either way. |
 | `ray_length_field` | none | A column of the shapes giving each shape its own ray length in meters, overriding `max_ray_length` for it: for when some shapes sit further from their parcels than others. |
+| `line_sides_field` | none | A column of the shapes giving each line its own `line_sides` (`"both"`, `"left"` or `"right"`), for a file that mixes one-sided lines (a shoreline) with two-sided ones (the centerline of a ditch). Shapes with no value use `line_sides`. |
 
 Lengths in the *settings* are always meters, as for street frontage. The *output* is in your locality's unit (`locality.units`): feet for imperial, meters for metric.
 
@@ -1148,17 +1149,18 @@ That is the whole configuration. It downloads the water around your parcels from
 | `osm_waterfront_canal_ft` | Frontage on canals, tidal or inland. |
 | `osm_waterfront_river_ft` | Frontage on inland rivers. |
 | `osm_waterfront_lake_ft` | Frontage on lakes, ponds, reservoirs. |
-| `osm_waterfront_type` | Whichever of those five the parcel has most frontage on (`NONE` if none). |
+| `osm_waterfront_ditch_ft` | Frontage on ditches, drains, and canals too narrow to have been mapped with banks. |
+| `osm_waterfront_type` | Whichever of those six the parcel has most frontage on (`NONE` if none). |
 | `osm_waterfront_name` | OpenStreetMap's name for the water it has most frontage on, lower-cased with underscores (`orange_river`); `UNNAMED`, or `NONE`. |
 | `osm_waterfront_review` | Why the type is a close call and worth checking, or `NONE`: see [below](#which-calls-are-flagged-for-review). |
 
-All five per-type columns are always present, `0` where a place has no such water. (`_m` instead of `_ft` for metric localities.)
+All six per-type columns are always present, `0` where a place has no such water. (`_m` instead of `_ft` for metric localities.)
 
 ##### How the type of water is decided
 
-OpenStreetMap maps water in two unlike ways, and each needs its own treatment.
+OpenStreetMap maps water in three unlike ways, and each needs its own treatment.
 
-**Inland water** is polygons tagged `natural=water`, and the `water=*` tag says what each is: `canal` (also `ditch`, `drain`) is a **canal**; `river` (also `stream`, `oxbow`, `rapids`) is a **river**; any other value — `lake`, `pond`, `reservoir`, `lagoon`, `basin` — is a **lake**. Polygons smaller than `min_area` are ignored.
+**Inland water** is polygons tagged `natural=water`, and the `water=*` tag says what each is: `canal` is a **canal**; `ditch` or `drain` is a **ditch**; `river` (also `stream`, `oxbow`, `rapids`) is a **river**; any other value — `lake`, `pond`, `reservoir`, `lagoon`, `basin` — is a **lake**. Polygons smaller than `min_area` are ignored.
 
 A great many water polygons carry **no `water` tag at all** (about half of them in Lee County, FL, including most of its canals), so those are typed **by shape**: long and thin is a **canal**, anything else a **lake**. "Long and thin" has to survive canals that branch — a whole system of finger canals is often one polygon, shaped like a comb, whose outline is as wide as it is long — so it is measured two ways, neither of which looks at the outline, and both must agree:
 
@@ -1174,6 +1176,8 @@ On Lee County's untagged polygons the two together typed 92% of lots correctly a
 3. **bay** — everything else.
 
 Which side is seaward comes from OpenStreetMap's rule that a coastline is drawn with land on its left. The coastline is downloaded `ocean_min_fetch` beyond your parcels on every side, since a ray that runs off the end of the data counts as open water.
+
+**Narrow water is only a line.** A drainage ditch, a small canal or a creek is usually mapped as a `waterway=*` centerline and nothing else: nobody has drawn its banks. Waterway lines are fetched too, and wherever one runs more than 10 m outside every water polygon and more than half of `canal_max_width` from the coastline — wherever the line is all there is — rays are cast from it to both sides. `waterway=canal`, `ditch` and `drain` become **ditch**; `river`, `stream` and `tidal_channel` become **river**. Culverts and other tunnels are left out. A `waterway=canal` comes out `ditch` here on purpose: a canal wide enough to matter as one has banks someone has mapped, and what is left is drainage. (In Lee County these lines are the drainage canals of Lehigh Acres, and 16,600 of the 23,200 parcels typed `ditch` are ones the assessor records as "drainage ditch".) Frontage is measured along the centerline, which for a ditch is the same as along the bank.
 
 `natural=bay` and `natural=strait` polygons, where OpenStreetMap has them, add two things: coastline inside one takes its **name**, and is a **bay** even if open enough to pass for ocean (a large, wide-mouthed bay). They never turn a canal into a bay.
 
@@ -1192,6 +1196,7 @@ Know what the three tidal types do and do not mean:
 | `canal_min_aspect` | `15` | How many times longer than wide an untagged inland water polygon must be to be a canal rather than a lake, going by its perimeter and area. Lower it if canals are coming out as lakes; raise it if long, narrow lakes are coming out as canals. |
 | `canal_min_slenderness` | `8` | The second test for the same polygons: area divided by the square of the widest point. Raise it if ragged-shored lakes are coming out as canals; lower it if canal systems with a wide basin somewhere in them are coming out as lakes. |
 | `min_area` | `500` | **Square meters.** Smallest inland water polygon used. |
+| `waterway_ray_length` | `30` | **Meters.** Ray length for waterway centerlines, in place of `max_ray_length`. It is measured from the middle of the water, so it has to cover half the water's width as well as its bank. |
 
 The general keys in the table above (`min_frontage`, `max_ray_length`, `spacing`, …) apply as well.
 
@@ -1217,14 +1222,13 @@ To settle a flagged parcel for good, fix the tag in OpenStreetMap, or override i
 ##### Limits
 
 - **It is only as good as OpenStreetMap's water** for your area. Canals and ponds that nobody has mapped give no frontage. If the result looks thin, check coverage first, and consider supplying your own shapes (`source`) for what is missing — a second entry under another id, or instead.
-- **Narrow waterways mapped only as a centerline** (`waterway=canal` with no water polygon) are not used.
 - **Condominium units** are given frontage through their footprint or their common land ([above](#condominiums-and-other-overlapping-parcels)). Units that are in the roll but have no shape in the parcel layer get nothing.
 - The download happens once and is cached; so is the result. To re-fetch after OpenStreetMap changes, delete the locality's `cache/` folder.
 - OpenStreetMap's public servers are often overloaded for a minute or two ("502 Bad Gateway", "504 Gateway Timeout"). Downloads — these, and those of the distance and street enrichments — are retried up to five times, waiting 15, 30, 60 and 120 seconds in between, before giving up.
 
 #### Checking the result
 
-If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry found 168,000 waterfront parcels among 560,000 (59,000 of them condominium units and other parcels on shared land). Of the lots for which the assessor records a length of water frontage it found 97% of those on canals, 92% on rivers, 90% on bays, 84% on the Gulf and 77% on lakes — but 8% of those on drainage ditches, which OpenStreetMap mostly maps as centerlines or not at all; and of the parcels it found that the assessor also assigns a kind of water, the type agreed for 91% (canal lots 91–97% `canal`, lake lots 88% `lake`, Gulf lots 88% `ocean`, bay lots 63% `bay`). Typing inland water by tag alone, without the shape rule, got half of those canal and lake lots right. Start a review with the parcels `osm_waterfront_review` flags. Where frontage itself disagrees, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
+If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry found 192,000 waterfront parcels among 560,000 (59,000 of them condominium units and other parcels on shared land). Of the lots for which the assessor records a length of water frontage it found 89%: 97% of those on canals, 95% on rivers, 93% on drainage ditches, 92% on bays, 84% on the Gulf and 78% on lakes; and of the parcels it found that the assessor also assigns a kind of water, the type agreed for 91% (canal lots 91–97% `canal`, lake lots 88% `lake`, Gulf lots 88% `ocean`, bay lots 63% `bay`). Typing inland water by tag alone, without the shape rule, got half of those canal and lake lots right. Start a review with the parcels `osm_waterfront_review` flags. Where frontage itself disagrees, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
 
 ---
 

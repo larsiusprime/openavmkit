@@ -54,6 +54,7 @@ def calc_shape_frontage(
     chunk_size: int = 250_000,
     through_depth: float = 15.0,
     share_common_land: bool = True,
+    line_sides_field: str | None = None,
 ) -> pd.DataFrame:
     """Measure how much of each parcel fronts on a set of shapes.
 
@@ -127,6 +128,11 @@ def calc_shape_frontage(
     share_common_land : bool, optional
         Whether a parcel with no frontage of its own, lying inside a larger parcel
         that has some, is given that parcel's frontage. Default is True.
+    line_sides_field : str or None, optional
+        A column of ``shapes`` giving each line its own ``line_sides``, for shapes
+        that mix lines drawn with a known side facing the parcels (a coastline) with
+        lines that have parcels on both sides (the centerline of a ditch). Shapes
+        with no value use ``line_sides``.
 
     Returns
     -------
@@ -171,7 +177,9 @@ def calc_shape_frontage(
 
     if ray_length_field is not None and ray_length_field not in shapes.columns:
         raise ValueError(f'Shapes have no "{ray_length_field}" column of ray lengths.')
-    extra = [ray_length_field] if ray_length_field and ray_length_field not in group_fields else []
+    if line_sides_field is not None and line_sides_field not in shapes.columns:
+        raise ValueError(f'Shapes have no "{line_sides_field}" column of line sides.')
+    extra = [f for f in (ray_length_field, line_sides_field) if f and f not in group_fields]
     shp = shapes[group_fields + extra + [shapes.geometry.name]].copy()
     shp = shp[shp.geometry.notna() & ~shp.geometry.is_empty].to_crs(crs)
     shp["geometry_"] = _make_valid(shp.geometry.values)
@@ -198,17 +206,25 @@ def calc_shape_frontage(
     if len(polys) > 0:
         parts.append(_polygon_samples(polys.geometry.values, spacing, union_test, close_gaps))
     if len(lines) > 0:
-        parts.append(
-            _line_samples(lines.geometry.values, spacing, union_test, len(polys), line_sides)
-        )
+        sides = pd.Series(line_sides, index=lines.index, dtype=object)
+        if line_sides_field is not None:
+            given = lines[line_sides_field]
+            sides = given.where(given.isin(["both", "left", "right"]), line_sides)
+        for side in ("both", "left", "right"):
+            which = np.flatnonzero(sides.values == side)
+            if len(which) > 0:
+                parts.append(
+                    _line_samples(lines.geometry.values[which], spacing, union_test, which + len(polys), side)
+                )
+    # each part numbers its sample points from 0: make the numbers distinct overall
+    offset = 0
+    for part in parts:
+        part["point"] = part["point"] + offset
+        offset += len(part["point"])
     samples = {
-        k: np.concatenate([p[k] for p in parts]) for k in ("xy", "normal", "weight", "src")
+        k: np.concatenate([p[k] for p in parts])
+        for k in ("xy", "normal", "weight", "src", "point")
     }
-    # the two rays cast from one point on a line share an id; polygon samples get their own
-    n_poly = len(parts[0]["weight"]) if len(polys) > 0 else 0
-    n_sides = 2 if line_sides == "both" else 1
-    n_line = (len(samples["weight"]) - n_poly) // n_sides
-    samples["point"] = np.r_[np.arange(n_poly), np.tile(np.arange(n_line), n_sides) + n_poly]
     if len(samples["weight"]) == 0:
         return empty
 
@@ -385,16 +401,21 @@ def _polygon_samples(
         "normal": normal[exposed],
         "weight": weight[exposed],
         "src": src[exposed],
+        "point": np.arange(int(exposed.sum())),
     }
 
 
 def _line_samples(
-    line_geoms: np.ndarray, spacing: float, union_test, src_offset: int, sides: str = "both"
+    line_geoms: np.ndarray, spacing: float, union_test, src_ids: np.ndarray, sides: str = "both"
 ) -> dict:
-    """Sample lines, once for each side asked for, skipping stretches a polygon already covers."""
+    """Sample lines, once for each side asked for, skipping stretches a polygon already covers.
+
+    ``src_ids`` is the id to report for each line. The two rays cast from one point
+    share a ``point`` number, so that a parcel both of them reach is counted once.
+    """
     a, b, seg_src = _unique_segments(line_geoms, directed=sides != "both")
     s = _sample_vertices(shapely.linestrings(np.stack([a, b], axis=1)), spacing, closed=False)
-    xy, weight, src = s["xy"], s["weight"], seg_src[s["src"]] + src_offset
+    xy, weight, src = s["xy"], s["weight"], np.asarray(src_ids)[seg_src[s["src"]]]
     t = _unit(s["tangent"]) if len(xy) else s["tangent"]
     if union_test is not None and len(xy):
         outside = ~shapely.contains_xy(union_test, xy[:, 0], xy[:, 1])
@@ -407,6 +428,7 @@ def _line_samples(
         "normal": np.concatenate(normals),
         "weight": np.concatenate([weight] * n),
         "src": np.concatenate([src] * n),
+        "point": np.tile(np.arange(len(xy)), n),
     }
 
 
@@ -794,7 +816,22 @@ def classify_coastline(
 
 RIVER = "river"
 LAKE = "lake"
-WATERFRONT_TYPES = [OCEAN, BAY, CANAL, RIVER, LAKE]
+DITCH = "ditch"
+WATERFRONT_TYPES = [OCEAN, BAY, CANAL, RIVER, LAKE, DITCH]
+
+# What OpenStreetMap's `waterway=*` tag on a line maps to, where the line is all there
+# is: no water polygon and no coastline along it. Water too narrow for anyone to have
+# mapped its banks is a ditch, whatever it is called.
+_OSM_WATERWAY_TYPES = {
+    "canal": DITCH,
+    "ditch": DITCH,
+    "drain": DITCH,
+    "river": RIVER,
+    "stream": RIVER,
+    "tidal_channel": RIVER,
+}
+# How far from a water polygon a waterway's line is still that polygon's own centerline.
+_WATERWAY_POLYGON_MARGIN = 10.0
 
 # What OpenStreetMap's `water=*` tag on a `natural=water` polygon maps to; anything
 # else (lake, pond, reservoir, lagoon, basin, or no tag at all) is a lake.
@@ -811,8 +848,8 @@ REVIEW_TAG = "tag_vs_shape"
 
 _OSM_WATER_TYPES = {
     "canal": CANAL,
-    "ditch": CANAL,
-    "drain": CANAL,
+    "ditch": DITCH,
+    "drain": DITCH,
     "river": RIVER,
     "stream": RIVER,
     "oxbow": RIVER,
@@ -824,6 +861,7 @@ def build_waterfront_shapes(
     coastline: gpd.GeoDataFrame | None,
     water: gpd.GeoDataFrame | None = None,
     bays: gpd.GeoDataFrame | None = None,
+    waterways: gpd.GeoDataFrame | None = None,
     canal_max_width: float = 100.0,
     ocean_min_fetch: float = 20_000.0,
     ocean_share: float = 0.5,
@@ -831,6 +869,7 @@ def build_waterfront_shapes(
     ocean_ray_length: float = 100.0,
     canal_min_aspect: float = 15.0,
     canal_min_slenderness: float = 8.0,
+    waterway_ray_length: float = 30.0,
     crs: pyproj.CRS | None = None,
 ) -> gpd.GeoDataFrame:
     """Assemble OpenStreetMap water features into typed shapes to measure frontage along.
@@ -845,6 +884,12 @@ def build_waterfront_shapes(
       are typed by shape: long and thin is a "canal", anything else a "lake". Two
       measures of thinness must agree (``canal_min_aspect`` and
       ``canal_min_slenderness``), neither of which is fooled by a canal that branches.
+
+    - **Waterways** (``waterway=*`` lines) are the centerlines of water, and most of
+      them run down the middle of water already found above. Where one does not,
+      nobody has mapped the banks: the water is narrow, and the line is all there
+      is. Those stretches are kept: "ditch" for canals, ditches and drains, "river"
+      for rivers and streams. Culverts and other tunnels are left out.
 
     Every shape whose type was a close call says so in its ``review`` column:
 
@@ -869,6 +914,10 @@ def build_waterfront_shapes(
         ``natural=bay`` / ``natural=strait`` features. Coastline inside one of their
         polygons takes its name, and is a bay even if open enough to pass for ocean.
         A canal stays a canal.
+    waterways : gpd.GeoDataFrame or None, optional
+        ``waterway=*`` lines. Only the stretches more than a few meters outside the
+        water polygons, and more than half of ``canal_max_width`` from the coastline,
+        are used.
     canal_max_width, ocean_min_fetch, ocean_share : float, optional
         Passed to :func:`classify_coastline`.
     min_area : float, optional
@@ -887,6 +936,9 @@ def build_waterfront_shapes(
         square of its widest point (the diameter of the largest circle that fits inside
         it) must be at least this. A lake with a ragged shore has a long perimeter
         but a wide middle, and fails. Default is 8.
+    waterway_ray_length : float, optional
+        Ray length in meters for waterways, measured from their centerline, so it has
+        to cover half the water's width as well as its bank. Default is 30.
     crs : pyproj.CRS or None, optional
         Projected CRS in meters for the result. Default is a local one.
 
@@ -894,12 +946,13 @@ def build_waterfront_shapes(
     -------
     gpd.GeoDataFrame
         Shapes in ``crs`` with columns ``type`` (one of ``WATERFRONT_TYPES``), ``name``
-        (missing where unnamed), ``ray_length`` (missing except for ocean) and
-        ``review`` (why the type is in doubt; missing where it is not). Coastline
-        pieces are lines with land on their left, to be measured with
-        ``line_sides="left"``; inland water is polygons.
+        (missing where unnamed), ``ray_length`` (missing where the default will do),
+        ``sides`` (for lines) and ``review`` (why the type is in doubt; missing where
+        it is not). Coastline pieces are lines with land on their left and ``sides``
+        "left"; waterways are lines with ``sides`` "both"; inland water is polygons.
+        Measure them with ``line_sides_field="sides"``.
     """
-    frames = [f for f in (coastline, water, bays) if f is not None and len(f) > 0]
+    frames = [f for f in (coastline, water, bays, waterways) if f is not None and len(f) > 0]
     if crs is None and frames:
         crs = _local_crs(frames[0])
     parts = []
@@ -935,7 +988,8 @@ def build_waterfront_shapes(
             review[overridden] = REVIEW_BAY_POLYGON
         coast["review"] = review
         coast["ray_length"] = np.where(coast["type"].eq(OCEAN), ocean_ray_length, np.nan)
-        parts.append(coast[["type", "name", "ray_length", "review", "geometry"]])
+        coast["sides"] = "left"
+        parts.append(coast[["type", "name", "ray_length", "sides", "review", "geometry"]])
 
     water_polys = _polygons_only(water, crs)
     if len(water_polys) > 0:
@@ -969,9 +1023,40 @@ def build_waterfront_shapes(
         )
         parts.append(inland)
 
+    if waterways is not None and len(waterways) > 0:
+        ways = waterways[waterways.geometry.geom_type.isin(_LINE_TYPES)].to_crs(crs)
+        kind = ways["waterway"].map(_OSM_WATERWAY_TYPES) if "waterway" in ways.columns else None
+        if kind is not None and "tunnel" in ways.columns:
+            kind = kind.where(ways["tunnel"].isna() | ways["tunnel"].astype(str).eq("no"))
+        if kind is not None and kind.notna().any():
+            ways, kind = ways[kind.notna().values], kind[kind.notna()]
+            geoms = np.asarray(ways.geometry.values)
+            # leave out what is already there as water with banks
+            taken = [
+                shapely.buffer(g, r)
+                for g, r in (
+                    (water_polys.geometry.values if len(water_polys) > 0 else [], _WATERWAY_POLYGON_MARGIN),
+                    (parts[0].geometry.values if coastline is not None and len(coastline) > 0 else [], canal_max_width / 2 + _WATERWAY_POLYGON_MARGIN),
+                )
+                if len(g) > 0
+            ]
+            if taken:
+                geoms = shapely.difference(geoms, shapely.union_all(np.concatenate(taken)))
+            lines = gpd.GeoDataFrame(
+                {
+                    "type": kind.values,
+                    "name": _names(ways).values,
+                    "ray_length": waterway_ray_length,
+                    "sides": "both",
+                },
+                geometry=geoms,
+                crs=crs,
+            )
+            parts.append(lines[~lines.geometry.is_empty])
+
     if not parts:
         return gpd.GeoDataFrame(
-            {"type": [], "name": [], "ray_length": [], "review": []}, geometry=[], crs=crs
+            {"type": [], "name": [], "ray_length": [], "sides": [], "review": []}, geometry=[], crs=crs
         )
     return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
 

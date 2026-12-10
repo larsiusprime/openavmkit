@@ -868,7 +868,7 @@
 	},
 	"osm_waterfront_type":{
 		"name": "Waterfront type",
-		"description": "Kind of water the parcel has the most frontage on (from Open Street Map): ocean, bay, canal, river or lake; NONE if the parcel is not waterfront",
+		"description": "Kind of water the parcel has the most frontage on (from Open Street Map): ocean, bay, canal, river, lake or ditch; NONE if the parcel is not waterfront",
 		"type": "string",
 		"groups": ["location", "osm"],
 		"source": "derived"
@@ -929,6 +929,13 @@
 		"groups": ["location", "osm"],
 		"source": "derived"
 	},
+	"osm_waterfront_ditch_ft":{
+		"name": "Waterfront frontage: ditch",
+		"description": "Length of the parcel's frontage on ditches, drains and canals mapped only as a centerline, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
 	"osm_waterfront_frontage_m":{
 		"name": "Waterfront frontage",
 		"description": "Total length of the parcel's frontage on water, in meters (from Open Street Map)",
@@ -967,6 +974,13 @@
 	"osm_waterfront_lake_m":{
 		"name": "Waterfront frontage: lake",
 		"description": "Length of the parcel's frontage on lakes, ponds and reservoirs, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_ditch_m":{
+		"name": "Waterfront frontage: ditch",
+		"description": "Length of the parcel's frontage on ditches, drains and canals mapped only as a centerline, in meters (from Open Street Map)",
 		"type": "number",
 		"groups": ["location", "osm"],
 		"source": "derived"

@@ -1985,6 +1985,7 @@ _FRONTAGE_PARAMS = [
     "ray_length_field",
     "through_depth",
     "share_common_land",
+    "line_sides_field",
 ]
 
 # Options of the built-in OpenStreetMap waterfront entry, passed to build_waterfront_shapes
@@ -1996,6 +1997,7 @@ _WATERFRONT_PARAMS = [
     "ocean_ray_length",
     "canal_min_aspect",
     "canal_min_slenderness",
+    "waterway_ray_length",
 ]
 
 
@@ -2289,7 +2291,12 @@ def _get_frontage_shapes_osm(
     coastline = fetch("frontage_coastline", {"natural": ["coastline"]}, reach)
     water = fetch("frontage_water", {"natural": ["water"]}, 100.0)
     bays = fetch("frontage_bays", {"natural": ["bay", "strait"]}, reach)
-    shapes = build_waterfront_shapes(coastline, water, bays, **params)
+    waterways = fetch(
+        "frontage_waterways",
+        {"waterway": ["canal", "ditch", "drain", "river", "stream", "tidal_channel"]},
+        100.0,
+    )
+    shapes = build_waterfront_shapes(coastline, water, bays, waterways, **params)
     if len(shapes) == 0:
         warnings.warn("OpenStreetMap returned no water for this area; skipping waterfront frontage.")
         return None, config
@@ -2299,7 +2306,7 @@ def _get_frontage_shapes_osm(
         "name_field": "name",
         "review_field": "review",
         "types": WATERFRONT_TYPES,
-        "line_sides": "left",
+        "line_sides_field": "sides",
         "ray_length_field": "ray_length",
     }
     return shapes, config

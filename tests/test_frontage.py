@@ -458,7 +458,7 @@ def _osm_water():
 def test_waterfront_shapes_combine_coastline_inland_water_and_bay_names():
     bays = _gdf([_box(-500, 11_500, 6_500, 15_500), _box(-5_000, 24_000, 100, 28_000)], name=["big_bay", "open_bight"])
     shapes = build_waterfront_shapes(_gdf([_coast()]), _osm_water(), bays)
-    assert list(shapes.columns) == ["type", "name", "ray_length", "review", "geometry"]
+    assert list(shapes.columns) == ["type", "name", "ray_length", "sides", "review", "geometry"]
 
     polys = shapes[shapes.geom_type == "Polygon"]
     assert sorted(polys["type"]) == ["canal", "lake"]  # the 100 m2 pond is too small
@@ -499,12 +499,18 @@ def test_builtin_osm_waterfront_enrichment(tmp_path, monkeypatch):
         {
             "frontage_coastline": _gdf([_coast()]).to_crs("EPSG:4326"),
             "frontage_water": _osm_water().to_crs("EPSG:4326"),
+            # a ditch mapped only as its centerline, and the centerline of the lake
+            "frontage_waterways": _gdf(
+                [_line((11_000, 8_000), (11_000, 9_000)), _line((8_050, 20_100), (8_150, 20_100))],
+                waterway=["drain", "stream"],
+            ).to_crs("EPSG:4326"),
         }
     )
     monkeypatch.setattr(data, "init_service_openstreetmap", lambda *a, **k: osm)
 
     parcels = _parcels(
         {
+            "ditch_lot": _box(11_004, 8_500, 11_050, 8_530),
             "canal_lot": _box(1_000, 22_000, 1_030, 22_040),
             "beach_lot": _box(60, 5_000, 100, 5_050),  # 60 m of beach in front of it
             "bay_lot": _box(3_000, 15_000, 3_050, 15_040),
@@ -519,21 +525,27 @@ def test_builtin_osm_waterfront_enrichment(tmp_path, monkeypatch):
 
     assert out["osm_waterfront_type"].to_dict() == {
         "canal_lot": "canal", "beach_lot": "ocean", "bay_lot": "bay", "lake_lot": "lake", "inland": "NONE",
+        "ditch_lot": "ditch",
     }
+    assert out.loc["ditch_lot", "osm_waterfront_ditch_ft"] == pytest.approx(30 * FT, abs=3 * FT)
+    # the lake's own centerline adds nothing to the lake lot
+    assert out.loc["lake_lot", "osm_waterfront_frontage_ft"] == pytest.approx(50 * FT, abs=3 * FT)
     assert out.loc["canal_lot", "osm_waterfront_canal_ft"] == pytest.approx(30 * FT, abs=3 * FT)
     assert out.loc["beach_lot", "osm_waterfront_ocean_ft"] == pytest.approx(50 * FT, abs=3 * FT)
     assert out.loc["lake_lot", "osm_waterfront_name"] == "lake_lee"
     assert out.loc["bay_lot", "osm_waterfront_name"] == "UNNAMED"
-    assert out["osm_is_waterfront"].sum() == 4
+    assert out["osm_is_waterfront"].sum() == 5
     # every type has its column, whether or not this place has that kind of water
-    for t in ("ocean", "bay", "canal", "river", "lake"):
+    for t in ("ocean", "bay", "canal", "river", "lake", "ditch"):
         assert f"osm_waterfront_{t}_ft" in out.columns
     assert out["osm_waterfront_river_ft"].eq(0).all()
 
     # the coastline is fetched well beyond the parcels, to judge openness; inland water is not
     asked = {thing: bbox for thing, _, bbox in osm.asked}
     assert asked["frontage_coastline"][0] < asked["frontage_water"][0]
-    assert {t for t, _, _ in osm.asked} == {"frontage_coastline", "frontage_water", "frontage_bays"}
+    assert {t for t, _, _ in osm.asked} == {
+        "frontage_coastline", "frontage_water", "frontage_bays", "frontage_waterways",
+    }
 
     # classified without being listed anywhere
     df = out.reset_index()
@@ -545,7 +557,7 @@ def test_builtin_osm_waterfront_enrichment(tmp_path, monkeypatch):
     n = len(osm.asked)
     again = _enrich_df_frontage(parcels, fs, {}, s, use_cache=True)
     assert len(osm.asked) == n
-    assert again["osm_is_waterfront"].sum() == 4
+    assert again["osm_is_waterfront"].sum() == 5
 
 
 def test_other_osm_features_need_tags_and_empty_results_are_skipped(tmp_path, monkeypatch):
@@ -778,3 +790,41 @@ def test_units_inside_common_land_are_reached_through_it():
     # an ordinary lot of the same depth in front does block: it does not contain them
     lots = _parcels({"front_lot": _box(0, 20, 100, 40), "behind": _box(10, 40, 40, 60)})
     assert "behind" not in calc_shape_frontage(lots, _gdf([CANAL])).set_index("key").index
+
+
+def test_waterway_centerlines_fill_in_where_no_banks_are_mapped():
+    water = _gdf([_box(0, 0, 400, 30)], water=["canal"])
+    ways = _gdf(
+        [
+            _line((-200, 15), (600, 15)),  # runs down the canal polygon and on beyond both ends
+            _line((0, 500), (400, 500)),
+            _line((0, 900), (400, 900)),
+            _line((0, 1_300), (400, 1_300)),
+            _line((0, 1_700), (400, 1_700)),
+        ],
+        waterway=["canal", "ditch", "stream", "ditch", "dam"],
+        tunnel=[None, None, "no", "culvert", None],
+        name=["Long Canal", None, "Mill Creek", None, None],
+    )
+    shapes = build_waterfront_shapes(None, water, None, ways)
+    lines = shapes[shapes.geom_type.str.contains("Line")]
+    # the culvert and the dam are not water to front on
+    assert sorted(lines["type"]) == ["ditch", "ditch", "river"]
+    assert set(lines["sides"]) == {"both"}
+    assert lines.set_index("type").loc["river", "name"] == "Mill Creek"
+    # of the canal's line, only what lies beyond its polygon is kept
+    beyond = lines[lines["name"] == "Long Canal"].geometry.iloc[0]
+    assert beyond.length == pytest.approx(400 - 2 * 10, abs=1)
+    assert not beyond.intersects(_box(0, 0, 400, 30))
+
+    # a ditch runs between two lots, and along the middle of a third
+    parcels = _parcels(
+        {"north": _box(0, 503, 100, 540), "south": _box(50, 460, 150, 497), "astride": _box(200, 480, 260, 520)}
+    )
+    out = calc_shape_frontage(
+        parcels, shapes, group_fields=["type"], line_sides="left", line_sides_field="sides"
+    ).set_index("key")
+    assert out["type"].eq("ditch").all()
+    assert out.loc["north", "frontage"] == pytest.approx(100, abs=1.5)
+    assert out.loc["south", "frontage"] == pytest.approx(100, abs=1.5)
+    assert out.loc["astride", "frontage"] == pytest.approx(60, abs=1.5)  # once, not twice
