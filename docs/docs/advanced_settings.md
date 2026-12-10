@@ -998,6 +998,242 @@ Condos are one instance of a more general situation: **the valuation unit is fin
 
 What you generally *cannot* recover this way is **within-structure vertical position** (which floor a unit is on, view): borrowed geometry is the ground footprint, identical for every unit in the building, and most assessor extracts have no floor field. That's usually an acceptable loss — the dominant locational signal is *which building / where on the map*, which the borrowed footprint captures — but be explicit about it rather than assuming a floor effect is in the data.
 
+### 4.13 Frontage along shapes — `data.process.enrich.frontage`
+
+Tags every parcel with **how much of it fronts on a set of shapes**: a waterbodies layer, a coastline, a golf course, a park, a greenbelt. The shapes can be your own file, or OpenStreetMap's — including a built-in **waterfront** entry that sorts OpenStreetMap's water into ocean, bay, canal, river and lake ([below](#built-in-openstreetmap-waterfront)). Where the distance enrichment (§ 4.5) answers "how far is this parcel from water?", this answers "how many feet of water does this parcel actually sit on?" — a waterfront lot and the lot behind it are a few feet apart in distance, and worlds apart in value.
+
+- **Activation** — presence of the `frontage` key, **plus** `frontage.enabled = true` (defaults to `false`)
+- **Source** — `_enrich_df_frontage` / `enrich_df_frontage` in [openavmkit/data.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/data.py); the geometry is `calc_shape_frontage` in [openavmkit/utilities/frontage.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/utilities/frontage.py)
+- **Performance** — a minute or so for 560,000 parcels against a county's open-water polygons; about seven for the same parcels against everything OpenStreetMap has there, ditches included. Cached per entry; the cache is rebuilt when the entry's settings or its shapes change.
+
+#### How it works
+
+It is the street-frontage algorithm (§ 4.7), pointed at arbitrary shapes instead of road centerlines:
+
+1. Sample points are laid along the **perimeter** of every shape, one every `spacing` meters.
+2. From each point a ray of `max_ray_length` meters is cast **away from the shape**: outward from a polygon (including outward from its holes, so the lots on an island front on the lake around it), and to both sides of a line.
+3. Each ray credits **the first parcel it meets**. A parcel's frontage is the length of perimeter credited to it. (Two exceptions, for [shore strips](#lots-behind-a-shore-strip) and [condominiums](#condominiums-and-other-overlapping-parcels), are described below.)
+
+What follows from that:
+
+- **The lot behind a waterfront lot gets nothing**, however close it is: the ray stops at the first parcel, unless that parcel is only a strip (`through_depth`).
+- **A gap between the shape and the parcel is bridged** as long as it is shorter than `max_ray_length`: a seawall, a beach, a strip of unparcelled right-of-way, a shoreline drawn a few meters off. If a *parcel* fills that gap (a common-area strip along the bank, say), that parcel gets the frontage and the lots behind it do not — which is true to the ground, but worth knowing.
+- **A lot platted out into the water** (to the canal's centerline, as many canal lots are) is credited directly, wherever the shape's edge crosses it.
+- **A parcel that *is* the water** — a canal right-of-way parcel, a submerged lot — would otherwise be the first thing every ray meets and swallow all the frontage. Any parcel more than `max_overlap_frac` inside the polygon shapes is treated as part of the shape instead: it gets no frontage and rays pass through it.
+- **One body mapped as several polygons** (a long canal in sections, a river meeting a bay) has seams where the pieces touch. Seams are not shore, and cast no rays; `close_gaps` extends that to pieces that almost touch.
+- **Lines and polygons can be mixed.** A stretch of line lying inside or along a polygon is dropped as a duplicate of the polygon's edge, and a line running through a parcel counts that stretch once, not once per side.
+
+#### Settings
+
+Each key under `frontage` other than `enabled` is one set of shapes. Its id names the output columns.
+
+```json
+{
+  "data": {
+    "load": {
+      "waterbodies": {
+        "filename": "waterbodies.shp",
+        "load": { "WB_TYPE": "WB_TYPE", "WB_NAME": "WB_NAME" }
+      },
+      "golf": { "filename": "golf_courses.parquet" }
+    },
+    "process": {
+      "enrich": {
+        "frontage": {
+          "enabled": true,
+          "waterfront": {
+            "source": "waterbodies",
+            "type_field": "WB_TYPE",
+            "type_map": { "GULF OF MEXICO": "gulf", "SALTWATER CANAL": "canal", "FRESHWATER CANAL": "canal" },
+            "name_field": "WB_NAME"
+          },
+          "golf_course": { "source": "golf" }
+        }
+      }
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `source` | — | Id of a dataframe loaded under `data.load.<id>` holding the shapes: any file with geometry (shapefile, GeoPackage, GeoParquet), polygons and/or lines, in any CRS. Set either this or `osm`. |
+| `osm` | `false` | `true` to take the shapes from OpenStreetMap instead of a file. The id `waterfront` is built in ([below](#built-in-openstreetmap-waterfront)); any other id also needs `osm_tags`. Output columns are prefixed `osm_`. |
+| `osm_tags` | none | With `osm`: the OpenStreetMap tags to fetch, e.g. `{"leisure": ["golf_course"]}`. The features' `name` becomes the `name_field`. |
+| `enabled` | `true` | Set `false` to skip this entry. |
+| `type_field` | none | A column of the shapes saying what kind each is (gulf / bay / canal / lake …). Frontage is then also broken out per type. Values are turned into column-safe slugs (`"Lake / Pond"` → `lake_pond`); missing values become `other`. |
+| `type_map` | none | Renames or merges raw `type_field` values before they are slugged, e.g. to fold several canal codes into one `canal` type. Values not listed are kept as they are. |
+| `name_field` | none | A column of the shapes holding each one's name. The parcel is then tagged with the name of the shape it fronts on most. |
+| `review_field` | none | A column of the shapes saying why a shape's type is in doubt (any text; blank where it is not). Parcels that mostly front on such shapes carry the reason in `<id>_review`: see [Flagging doubtful parcels](#flagging-doubtful-parcels-for-review). |
+| `review_share` | `0.5` | Share of a parcel's frontage on its main type that must come from doubtful shapes for the parcel to be flagged. |
+| `mixed_share` | `0.333` | A parcel is flagged `mixed_types` when types other than its main one make up at least this share of its frontage. |
+| `min_frontage` | `3.0` | **Meters.** A parcel with less total frontage than this is treated as having none: it discards lots that merely touch the shape at a corner. |
+| `max_ray_length` | `25.0` | **Meters.** The widest gap between the shape's edge and a parcel that still counts as fronting. Raise it where the shapes are loosely drawn or a wide beach lies between the two; lower it to be stricter. |
+| `spacing` | `1.0` | **Meters** between sample points. Frontage is accurate to roughly one spacing per corner; smaller is slower. |
+| `max_overlap_frac` | `0.5` | Parcels with more than this share of their area inside the shapes are treated as part of the shape (a parcel that *is* the canal, a lot platted out into the lake): they are credited with the shore that lies inside them, and rays pass through them to the parcels behind. `1.0` turns the rule off. |
+| `through_depth` | `15.0` | **Meters.** A ray that enters a parcel no deeper than this also credits the parcel behind it: see [Lots behind a shore strip](#lots-behind-a-shore-strip). `0` makes every ray stop at the first parcel. |
+| `share_common_land` | `true` | Give a parcel with no frontage of its own the frontage of the larger parcel it lies inside: condominium units on their common land. See [Condominiums](#condominiums-and-other-overlapping-parcels). |
+| `close_gaps` | `0.5` | **Meters.** Shapes closer together than about twice this are treated as touching. |
+| `line_sides` | `"both"` | For line shapes: cast rays to `"both"` sides, or only to the `"left"` or `"right"` of the direction each line is drawn in. Use one side when your lines are drawn with a known side facing the parcels, so a ray is not cast across a narrow channel onto the far bank's lots. Coincident lines (the same line listed twice) are counted once either way. |
+| `ray_length_field` | none | A column of the shapes giving each shape its own ray length in meters, overriding `max_ray_length` for it: for when some shapes sit further from their parcels than others. |
+| `line_sides_field` | none | A column of the shapes giving each line its own `line_sides` (`"both"`, `"left"` or `"right"`), for a file that mixes one-sided lines (a shoreline) with two-sided ones (the centerline of a ditch). Shapes with no value use `line_sides`. |
+| `share_field` | none | A true/false column of the shapes saying whether frontage on each shape is passed on by `share_common_land`, for when units should share some shapes' frontage and not others'. Shapes with no value are shared. The built-in waterfront sets this itself, from `share_types`. |
+
+Lengths in the *settings* are always meters, as for street frontage. The *output* is in your locality's unit (`locality.units`): feet for imperial, meters for metric.
+
+#### What you get
+
+For an entry with id `<id>` (shown for `waterfront`, imperial):
+
+| Column | Kind | Meaning |
+|---|---|---|
+| `<id>_frontage_ft` | numeric | Total frontage. `0` for parcels with none. |
+| `is_<id>` | boolean | Whether the parcel fronts on the shapes at all (`is_waterfront`). |
+| `<id>_<type>_ft` | numeric | Frontage on each type (`waterfront_canal_ft`, `waterfront_gulf_ft`, …). One column per type present in the shapes, `0` where the parcel has none. Only with `type_field`. |
+| `<id>_type` | categorical | The type the parcel has the most frontage on; `NONE` for parcels with no frontage. Only with `type_field`. |
+| `<id>_name` | categorical | Name of the shape the parcel has the most frontage on; `UNNAMED` if that shape has no name, `NONE` for parcels with no frontage. Only with `name_field`. |
+| `<id>_review` | categorical | Why the parcel deserves a second look, or `NONE`: see [Flagging doubtful parcels](#flagging-doubtful-parcels-for-review). |
+
+Nothing is ever left missing, so these need no `data.process.fill` rule. All of them are **classified automatically as land fields** (numeric / boolean / categorical as above): the column names depend on your ids and your shapes' types, so they are derived from the `frontage` settings rather than listed in `field_classification`. Add them to a model's `ind_vars` like any other field.
+
+An id that would produce a column the data already has is an error; pick another id.
+
+#### Lots behind a shore strip
+
+The lots that look onto a lake are very often not the first parcel back from the water. Between them and it lies a strip a few meters deep — a lake bank or drainage easement owned by the homeowners' association, a seawall, a beach or a boardwalk held in common — and a ray that stopped at the first parcel would give the whole shore to that strip and nothing to the lots. So a ray that enters its first parcel **carries on for up to `through_depth` meters** (15 by default), and if it enters a second parcel in that distance, credits that one too. Both get the frontage. Only one parcel is ever passed through, and the second must still lie within `max_ray_length` of the shape.
+
+This is deliberately generous: the aim is that no parcel that fronts on the shape is left without frontage. The price is that some second-row parcels get in — behind a strip that really is someone's narrow lot, or the corner of one — so every parcel that got most of its frontage this way is marked `behind_parcel` in `<id>_review`, to be checked or filtered out. On Lee County, FL it raised the share of the assessor's lake-front lots that were found from 59% to 78%. Of the `behind_parcel` lots there that the assessor records no water for, a check against aerial photographs found about three in four to be on the water or to have only open common ground between them and it.
+
+#### Condominiums and other overlapping parcels
+
+Parcel layers draw condominiums in ways that defeat a ray looking for "the first parcel": the units of a tower are **stacked** on one footprint, a dozen or a hundred parcels with the same shape; and the footprints usually sit **inside** a larger parcel, the condominium's common land, which is the thing that actually touches the water. Three rules deal with it, and they apply to any parcels that overlap this way:
+
+1. **Stacked parcels are reached together.** Parcels a ray enters at the same place are not in each other's way; every unit on the footprint is credited.
+2. **A parcel is not in the way of the parcels inside it.** A ray crosses the common land to the footprints within it, however deep the land in front of them is (up to the ray's length). The common land is credited too. "Inside" means at least 90% within a parcel at least half as large again.
+3. **Units share in their common land's frontage** (`share_common_land`). A parcel with no frontage of its own, inside a parcel that has some, is given that parcel's: the building at the back of the complex, 200 m from the beach, is on a beachfront property. This is how the Lee County assessor treats them — where a condominium's common land fronts the Gulf, a bay, a river or a canal, 78–99% of the units in it carry that water as an amenity, with no relation to how far from the shore the building stands. Such parcels are marked `common_land` in `<id>_review`. Set `share_common_land` to `false` to credit only what rays reach. With `share_field`, only the frontage on shapes marked true is passed on; the built-in waterfront uses it to share every type but `lake` (`share_types`), because the larger parcel a lot lies inside is as often a subdivision's common tract with a retention pond somewhere in it as a condominium on a lake.
+
+**Each unit gets the whole frontage, not a share of it**: every unit of a 100-unit tower with 200 ft on the Gulf shows 200 ft, the same figure as the common land. That makes the frontage columns a property of the *site*, which is what they can honestly measure; do not sum them across units, and in a model prefer the flag and the type for condominiums, or divide by the number of units yourself.
+
+On Lee County, these rules raised the share of the assessor's water-amenity condominium units that were found from 13% to 77% (to 88% with lake frontage shared as well). Sharing lake frontage is off in the built-in waterfront because of what else it brought in: about 16,700 parcels the assessor records no water for, of which a check against aerial photographs found fewer than one in five to be on the water. The parcels that do share frontage were right no more often in that check, on a small sample, but most of them are ones the assessor also counts as waterfront; they are flagged all the same.
+
+#### Flagging doubtful parcels for review
+
+`<id>_type` is one answer per parcel, and some answers are shakier than others. `<id>_review` says which, and why:
+
+- **`common_land`** — at least `review_share` of the parcel's frontage is not its own but that of the parcel it lies inside ([above](#condominiums-and-other-overlapping-parcels)). The site is on the shape; whether that matters to this unit is a judgment.
+- **`behind_parcel`** — at least `review_share` of the parcel's frontage was reached through another parcel ([above](#lots-behind-a-shore-strip)). It is near the shape, but may not be on it.
+- **`mixed_types`** — the parcel fronts on more than one type, and the others together make up at least `mixed_share` of its frontage: a corner lot with a canal on one side and a bay on the other. Its `<id>_type` is only the larger part of the story; the per-type columns tell the rest.
+- **A reason from your shapes** — with `review_field`, at least `review_share` of the parcel's frontage on its main type comes from shapes you marked as doubtful, and the column holds the reason those shapes give (the one with the most frontage, if several). Use it to carry your own uncertainty through: a `review` column in your waterbodies file reading `"unverified"` on the polygons nobody has checked.
+- **`NONE`** — none of these, or no frontage at all.
+
+Where several apply, the first in this list that does is the one reported.
+
+It is meant for people, to steer a review to the parcels most likely to be wrong, rather than as a model variable. The built-in OpenStreetMap waterfront fills it in by itself: see [which calls are flagged](#which-calls-are-flagged-for-review).
+
+#### Built-in: OpenStreetMap waterfront
+
+```json
+"frontage": {
+  "enabled": true,
+  "waterfront": { "osm": true }
+}
+```
+
+That is the whole configuration. It downloads the water around your parcels from OpenStreetMap, works out what kind of water each stretch of shore is, and writes:
+
+| Column | Meaning |
+|---|---|
+| `osm_waterfront_frontage_ft` | Total water frontage. |
+| `osm_is_waterfront` | Whether the parcel fronts on water. |
+| `osm_waterfront_ocean_ft` | Frontage on open sea (the Gulf, the Atlantic). |
+| `osm_waterfront_bay_ft` | Frontage on sheltered tidal water: bays, sounds, harbors, tidal rivers. |
+| `osm_waterfront_canal_ft` | Frontage on canals, tidal or inland. |
+| `osm_waterfront_river_ft` | Frontage on inland rivers. |
+| `osm_waterfront_lake_ft` | Frontage on lakes, ponds, reservoirs. |
+| `osm_waterfront_ditch_ft` | Frontage on ditches, drains, and canals too narrow to have been mapped with banks. |
+| `osm_waterfront_type` | Whichever of those six the parcel has most frontage on (`NONE` if none). |
+| `osm_waterfront_name` | OpenStreetMap's name for the water it has most frontage on, lower-cased with underscores (`orange_river`); `UNNAMED`, or `NONE`. |
+| `osm_waterfront_review` | Why the type is a close call and worth checking, or `NONE`: see [below](#which-calls-are-flagged-for-review). |
+
+All six per-type columns are always present, `0` where a place has no such water. (`_m` instead of `_ft` for metric localities.)
+
+##### How the type of water is decided
+
+OpenStreetMap maps water in three unlike ways, and each needs its own treatment.
+
+**Inland water** is polygons tagged `natural=water`, and the `water=*` tag says what each is: `canal` is a **canal**; `ditch` or `drain` is a **ditch**; `river` (also `stream`, `oxbow`, `rapids`) is a **river**; any other value — `lake`, `pond`, `reservoir`, `lagoon`, `basin` — is a **lake**. Polygons smaller than `min_area` are ignored.
+
+A great many water polygons carry **no `water` tag at all** (about half of them in Lee County, FL, including most of its canals), so those are typed **by shape**: long and thin is a **canal**, anything else a **lake**. "Long and thin" has to survive canals that branch — a whole system of finger canals is often one polygon, shaped like a comb, whose outline is as wide as it is long — so it is measured two ways, neither of which looks at the outline, and both must agree:
+
+1. **Perimeter against area** (`canal_min_aspect`). Take the rectangle with the polygon's area and perimeter; it must be at least 15 times longer than it is wide. Every branch adds perimeter, so a comb counts by the total length of its teeth. On its own this is fooled by a lake with a very ragged shore or many islands, which also has a lot of perimeter for its area.
+2. **Area against the widest point** (`canal_min_slenderness`). Take the largest circle that fits inside the polygon; the area must be at least 8 times the square of its diameter. A canal system is nowhere wide, however far it sprawls; a ragged lake still has a wide middle, and fails.
+
+On Lee County's untagged polygons the two together typed 92% of lots correctly against the assessor's records, a little better than either alone, and where they disagreed the lot was right barely more often than a coin toss — so those are [flagged](#which-calls-are-flagged-for-review). An explicit tag is always believed over shape — including a canal system someone tagged `water=lake`, which will come out `lake`.
+
+**Tidal water has no polygon at all.** The sea is simply whatever lies on the water side of the `natural=coastline` line — and that one line runs unbroken along the open beach, around every bay, up the tidal rivers, and in and out of every saltwater canal dredged in from them. Nothing in its tags says which is which. So the coastline is cut into pieces about 20 m long, and each piece is typed by **how open the water in front of it is**. A fan of seven rays is cast seaward from the piece, across 120°, and each is followed until it meets land (another stretch of coastline):
+
+1. **canal** — the far shore straight ahead (the median of the three central rays) is no more than `canal_max_width` away.
+2. **ocean** — otherwise, if at least `ocean_share` of the seven rays travel `ocean_min_fetch` without meeting land.
+3. **bay** — everything else.
+
+Which side is seaward comes from OpenStreetMap's rule that a coastline is drawn with land on its left. The coastline is downloaded `ocean_min_fetch` beyond your parcels on every side, since a ray that runs off the end of the data counts as open water.
+
+**Narrow water is only a line.** A drainage ditch, a small canal or a creek is usually mapped as a `waterway=*` centerline and nothing else: nobody has drawn its banks. Waterway lines are fetched too, and wherever one runs more than 10 m outside every water polygon and more than half of `canal_max_width` from the coastline — wherever the line is all there is — rays are cast from it to both sides. `waterway=canal`, `ditch` and `drain` become **ditch**; `river`, `stream` and `tidal_channel` become **river**. Culverts and other tunnels are left out. A `waterway=canal` comes out `ditch` here on purpose: a canal wide enough to matter as one has banks someone has mapped, and what is left is drainage. (In Lee County these lines are the drainage canals of Lehigh Acres, and 16,600 of the 23,400 parcels typed `ditch` are ones the assessor records as "drainage ditch".) Frontage is measured along the centerline, which for a ditch is the same as along the bank.
+
+`natural=bay` and `natural=strait` polygons, where OpenStreetMap has them, add two things: coastline inside one takes its **name**, and is a **bay** even if open enough to pass for ocean (a large, wide-mouthed bay). They never turn a canal into a bay.
+
+Know what the three tidal types do and do not mean:
+
+- They describe **geometry, not names or navigability.** A lot on a 60 m-wide saltwater canal is `canal` whether or not a sailboat can reach the Gulf from it; a tidal river 1 km wide is `bay`, because in OpenStreetMap it is coastline and from the bank it looks like one.
+- The boundaries are the thresholds below, and they are judgment calls. A 90 m channel is a canal and a 110 m one is a bay, by default. If your market draws the line elsewhere, move it.
+- A piece is judged by the water directly in front of it, so the mouth of a canal, where the view opens onto a bay, is typed `bay` for its last few meters.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `canal_max_width` | `100` | **Meters.** Widest tidal water that is still a canal. |
+| `ocean_min_fetch` | `20000` | **Meters** a ray must cross without meeting land to count as facing the open sea. Raise it if a large bay is being called ocean; lower it if a coast sheltered by distant islands is being called bay. Also how far beyond the parcels the coastline is downloaded. |
+| `ocean_share` | `0.5` | Share of a piece's seven rays that must be open for it to be ocean. |
+| `ocean_ray_length` | `100` | **Meters.** Ray length for ocean frontage, in place of `max_ray_length`: an open coast usually has a beach between the mapped waterline and the first lot, wider than the gap along a canal or a bay. |
+| `canal_min_aspect` | `15` | How many times longer than wide an untagged inland water polygon must be to be a canal rather than a lake, going by its perimeter and area. Lower it if canals are coming out as lakes; raise it if long, narrow lakes are coming out as canals. |
+| `canal_min_slenderness` | `8` | The second test for the same polygons: area divided by the square of the widest point. Raise it if ragged-shored lakes are coming out as canals; lower it if canal systems with a wide basin somewhere in them are coming out as lakes. |
+| `min_area` | `500` | **Square meters.** Smallest inland water polygon used. |
+| `waterway_ray_length` | `30` | **Meters.** Ray length for waterway centerlines, in place of `max_ray_length`. It is measured from the middle of the water, so it has to cover half the water's width as well as its bank. |
+| `share_types` | every type but `lake` | The types whose frontage the parcels inside a fronting parcel share in (`share_common_land`). Lakes are left out because a subdivision's common tract with a retention pond in it would make every lot inside it lakefront. Add `"lake"` to share those too. |
+
+The general keys in the table above (`min_frontage`, `max_ray_length`, `spacing`, …) apply as well.
+
+##### Which calls are flagged for review
+
+Every rule above has a threshold, and water near a threshold could have gone either way. `osm_waterfront_review` names the parcels whose type rests on such a call:
+
+| `osm_waterfront_review` | The type is… | Because |
+|---|---|---|
+| `untagged_shape` | `canal` or `lake` | The water has no `water` tag and its shape is not decisive: the two measures of thinness disagree, or one of them is within a factor of 1.5 of its threshold. |
+| `tag_vs_shape` | `lake` | The water is tagged as a lake of some kind (`lake`, `reservoir`, `pond`…) but passes both tests for a canal. The tag was believed; it may be wrong. |
+| `canal_width` | `canal` or `bay` | Tidal water within a factor of 1.5 of `canal_max_width` across (67–150 m by default). |
+| `openness` | `ocean` or `bay` | The share of open rays is within 0.15 of `ocean_share` — one ray either way. |
+| `bay_polygon` | `bay` | The shore is open enough to be ocean, and is `bay` only because OpenStreetMap maps a bay there. |
+| `mixed_types` | any | The parcel fronts on more than one type ([above](#flagging-doubtful-parcels-for-review)). |
+| `common_land` | any | The frontage is that of the condominium's common land, not the unit's own ([above](#condominiums-and-other-overlapping-parcels)). |
+| `behind_parcel` | any | The parcel was reached through a shore strip ([above](#lots-behind-a-shore-strip)): the doubt is whether it is waterfront at all, not which kind. |
+
+A parcel is flagged when at least `review_share` (half) of its frontage on its main type is on such water. On Lee County, 8% of the waterfront parcels the assessor also types were flagged for their type; it agreed with the assessor's for 70% of them, against 88% of the rest. The flag does not catch water that is confidently wrong — a canal system tagged `water=lake` that is too wide to look like one, or a pond nobody mapped.
+
+To settle a flagged parcel for good, fix the tag in OpenStreetMap, or override it with your own shapes.
+
+##### Limits
+
+- **It is only as good as OpenStreetMap's water** for your area. Canals and ponds that nobody has mapped give no frontage. If the result looks thin, check coverage first, and consider supplying your own shapes (`source`) for what is missing — a second entry under another id, or instead.
+- **Condominium units** are given frontage through their footprint or their common land ([above](#condominiums-and-other-overlapping-parcels)). Units that are in the roll but have no shape in the parcel layer get nothing.
+- The download happens once and is cached; so is the result. To re-fetch after OpenStreetMap changes, delete the locality's `cache/` folder.
+- OpenStreetMap's public servers are often overloaded for a minute or two ("502 Bad Gateway", "504 Gateway Timeout"). Downloads — these, and those of the distance and street enrichments — are retried up to five times, waiting 15, 30, 60 and 120 seconds in between, before giving up.
+
+#### Checking the result
+
+If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry found 171,000 waterfront parcels among 560,000 (47,000 of them condominium units), in about seven minutes. Of the lots for which the assessor records a length of water frontage it found 89%: 97% of those on canals, 95% on rivers, 93% on drainage ditches, 92% on bays, 84% on the Gulf and 78% on lakes. Of the parcels it found that the assessor also assigns a kind of water, the type agreed for 87%: canal lots 90–92% `canal`, lake lots 93% `lake`, Gulf lots 93% `ocean`, ditch lots 92% `ditch`, but bay lots only 34% `bay` and lots on the tidal Caloosahatchee 17% `river` — the assessor's bays and tidal rivers are names on a map, and openness does not recover them. Typing inland water by tag alone, without the shape rule, got half of the canal and lake lots right.
+
+A check of 900 parcels against 2025 aerial photographs put the two lists side by side. Counting a parcel as waterfront if it touches water or has only open common ground between it and the water, 92% of the parcels this entry found were waterfront and it found 84% of those there are (leaving aside parcels more than 60 m from any mapped water); the assessor's amenity records scored 94% and 78%. The photographs were labelled by eye and the figures are good to a few points either way. Start a review with the parcels `osm_waterfront_review` flags. Where frontage itself disagrees, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
+
 ---
 
 ## 5. Data cleaning & validation

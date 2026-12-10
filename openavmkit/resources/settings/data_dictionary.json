@@ -861,17 +861,129 @@
 	},
 	"osm_waterfront_name":{
 		"name": "Waterfront name",
-		"description": "Name of the waterfront (from Open Street Map)",
+		"description": "Name of the body of water the parcel has the most frontage on (from Open Street Map); UNNAMED if it has none, NONE if the parcel is not waterfront",
 		"type": "string",
 		"groups": ["location", "osm"],
-		"source": "reserved"
+		"source": "derived"
+	},
+	"osm_waterfront_type":{
+		"name": "Waterfront type",
+		"description": "Kind of water the parcel has the most frontage on (from Open Street Map): ocean, bay, canal, river, lake or ditch; NONE if the parcel is not waterfront",
+		"type": "string",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_review":{
+		"name": "Waterfront type review reason",
+		"description": "Why the parcel's waterfront type (from Open Street Map) or frontage is worth checking: common_land, behind_parcel, untagged_shape, tag_vs_shape, canal_width, openness, bay_polygon or mixed_types; NONE if it is not, or the parcel is not waterfront",
+		"type": "string",
+		"groups": ["location", "osm"],
+		"source": "derived"
 	},
 	"osm_is_waterfront":{
 		"name": "Is waterfront",
-		"description": "Whether the parcel is on the waterfront (from Open Street Map)",
+		"description": "Whether the parcel fronts on water (from Open Street Map)",
 		"type": "boolean",
 		"groups": ["location", "osm"],
-		"source": "reserved"
+		"source": "derived"
+	},
+	"osm_waterfront_frontage_ft":{
+		"name": "Waterfront frontage",
+		"description": "Total length of the parcel's frontage on water, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_ocean_ft":{
+		"name": "Waterfront frontage: ocean",
+		"description": "Length of the parcel's frontage on open sea, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_bay_ft":{
+		"name": "Waterfront frontage: bay",
+		"description": "Length of the parcel's frontage on sheltered tidal water (bays, sounds, harbors, tidal rivers), in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_canal_ft":{
+		"name": "Waterfront frontage: canal",
+		"description": "Length of the parcel's frontage on canals, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_river_ft":{
+		"name": "Waterfront frontage: river",
+		"description": "Length of the parcel's frontage on rivers, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_lake_ft":{
+		"name": "Waterfront frontage: lake",
+		"description": "Length of the parcel's frontage on lakes, ponds and reservoirs, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_ditch_ft":{
+		"name": "Waterfront frontage: ditch",
+		"description": "Length of the parcel's frontage on ditches, drains and canals mapped only as a centerline, in feet (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_frontage_m":{
+		"name": "Waterfront frontage",
+		"description": "Total length of the parcel's frontage on water, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_ocean_m":{
+		"name": "Waterfront frontage: ocean",
+		"description": "Length of the parcel's frontage on open sea, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_bay_m":{
+		"name": "Waterfront frontage: bay",
+		"description": "Length of the parcel's frontage on sheltered tidal water (bays, sounds, harbors, tidal rivers), in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_canal_m":{
+		"name": "Waterfront frontage: canal",
+		"description": "Length of the parcel's frontage on canals, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_river_m":{
+		"name": "Waterfront frontage: river",
+		"description": "Length of the parcel's frontage on rivers, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_lake_m":{
+		"name": "Waterfront frontage: lake",
+		"description": "Length of the parcel's frontage on lakes, ponds and reservoirs, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
+	},
+	"osm_waterfront_ditch_m":{
+		"name": "Waterfront frontage: ditch",
+		"description": "Length of the parcel's frontage on ditches, drains and canals mapped only as a centerline, in meters (from Open Street Map)",
+		"type": "number",
+		"groups": ["location", "osm"],
+		"source": "derived"
 	},
 	"osm_golf_course_name":{
 		"name": "Golf course name",
