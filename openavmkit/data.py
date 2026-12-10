@@ -1984,6 +1984,7 @@ _FRONTAGE_PARAMS = [
     "line_sides",
     "ray_length_field",
     "through_depth",
+    "share_common_land",
 ]
 
 # Options of the built-in OpenStreetMap waterfront entry, passed to build_waterfront_shapes
@@ -2027,7 +2028,7 @@ def enrich_df_frontage(
         Options, the same as one entry of ``data.process.enrich.frontage`` in the
         settings: ``type_field``, ``type_map``, ``name_field``, ``review_field``,
         ``review_share``, ``mixed_share``, ``min_frontage``, ``spacing``, ``max_ray_length``, ``max_overlap_frac``, ``close_gaps``,
-        ``line_sides``, ``through_depth``. Lengths are in meters.
+        ``line_sides``, ``through_depth``, ``share_common_land``. Lengths are in meters.
     verbose : bool, optional
         If True, prints progress information. Default is False.
 

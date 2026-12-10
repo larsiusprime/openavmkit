@@ -30,6 +30,13 @@ _LINE_TYPES = ["LineString", "MultiLineString", "LinearRing"]
 # How far past a polygon's edge to probe when deciding whether that edge is shared
 # with a neighboring shape (meters).
 _EDGE_PROBE = 0.05
+# Parcels a ray enters within this many meters of each other are entered at the same place.
+_SAME_PLACE = 0.05
+# A parcel lies inside another if this much of it does, and the other is this much bigger.
+_HOST_MIN_INSIDE = 0.9
+_HOST_MIN_RATIO = 1.5
+# Frontage in meters below which a parcel is given that of the parcel containing it.
+_OWN_FRONTAGE = 3.0
 
 
 def calc_shape_frontage(
@@ -46,6 +53,7 @@ def calc_shape_frontage(
     ray_length_field: str | None = None,
     chunk_size: int = 250_000,
     through_depth: float = 15.0,
+    share_common_land: bool = True,
 ) -> pd.DataFrame:
     """Measure how much of each parcel fronts on a set of shapes.
 
@@ -59,6 +67,15 @@ def calc_shape_frontage(
     strip along the shore: a lake bank, a seawall or a beach held in common, with
     the lots that look onto the water lying just behind it. A ray that has entered its
     first parcel also credits the next, if it reaches it within ``through_depth``.
+
+    Parcels that overlap are not in each other's way. Condominium units stacked on
+    one footprint are all entered at the same place, and each is credited in full
+    with the frontage of the footprint they share. A parcel that contains others (the
+    common land of a condominium, with its units' footprints inside it) is credited
+    itself, and does not stand between the shape and the parcels inside it. Parcels
+    inside it that no ray reaches (a building set well back, or behind another) share
+    in its frontage all the same, as its units share in the land: with
+    ``share_common_land``, each is given the frontage of the parcel that contains it.
 
     Parameters
     ----------
@@ -107,6 +124,9 @@ def calc_shape_frontage(
         How deep, in meters along the ray, the first parcel a ray enters may be for
         the ray to carry on and credit the parcel behind it as well. Both are
         credited. Default is 15.0. Set to 0 for rays to stop at the first parcel.
+    share_common_land : bool, optional
+        Whether a parcel with no frontage of its own, lying inside a larger parcel
+        that has some, is given that parcel's frontage. Default is True.
 
     Returns
     -------
@@ -121,13 +141,15 @@ def calc_shape_frontage(
           (0 where the edge touches or runs through the parcel)
         - ``through``: how many of the meters of ``frontage`` were reached through
           another parcel
+        - ``shared``: how many of the meters of ``frontage`` are not the parcel's
+          own, but those of the parcel that contains it
 
         Parcels with no frontage are absent.
     """
     if line_sides not in ("both", "left", "right"):
         raise ValueError(f'line_sides must be "both", "left" or "right", not "{line_sides}".')
     group_fields = list(group_fields or [])
-    out_cols = [key] + group_fields + ["frontage", "distance", "through"]
+    out_cols = [key] + group_fields + ["frontage", "distance", "through", "shared"]
     empty = pd.DataFrame(columns=out_cols)
 
     if parcels is None or shapes is None or len(parcels) == 0 or len(shapes) == 0:
@@ -196,9 +218,10 @@ def calc_shape_frontage(
         lengths = pd.concat([polys[ray_length_field], lines[ray_length_field]], ignore_index=True)
         lengths = pd.to_numeric(lengths, errors="coerce").fillna(max_ray_length).values
         ray_length = lengths[samples["src"]]
+    hosts = _parcel_hosts(parcel_geoms)
     hit_ray, hit_parcel, hit_dist, hit_through = _cast_rays(
         samples["xy"], samples["normal"], parcel_geoms, ray_length, chunk_size,
-        through_depth, see_through,
+        through_depth, see_through, hosts,
     )
     if len(hit_ray) == 0:
         return empty
@@ -227,6 +250,9 @@ def calc_shape_frontage(
         .agg(frontage=("frontage", "sum"), distance=("distance", "min"), through=("through", "sum"))
         .reset_index()
     )
+    agg["shared"] = 0.0
+    if share_common_land and len(hosts) > 0:
+        agg = _share_host_frontage(agg, hosts, shapely.area(parcel_geoms))
     agg[key] = par[key].values[agg["_parcel"].values]
     agg = agg[agg["frontage"] >= min_frontage]
     return agg[out_cols].reset_index(drop=True)
@@ -392,12 +418,15 @@ def _cast_rays(
     chunk_size: int,
     through_depth: float = 0.0,
     see_through: np.ndarray | None = None,
+    hosts: pd.DataFrame | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Find the parcels each ray reaches.
 
-    That is the first parcel along the ray, and the next one too if the ray enters it
-    within ``through_depth`` of entering the first. Parcels marked ``see_through``
-    are reached as well, up to the same distance, without counting as either.
+    A ray reaches a parcel if no other parcel stands in its way, or if just one does
+    and the ray enters the parcel within ``through_depth`` of entering that one. Not
+    in the way of a parcel are: parcels the ray enters at the same place as it (units
+    stacked on one footprint), parcels that contain it (``hosts``: rows of ``parcel``
+    and the ``host`` it lies inside), and parcels marked ``see_through``.
 
     Returns one entry per ray and parcel reached: the index of the ray, the index of
     the parcel, the distance from the ray's origin to where it enters the parcel, and
@@ -424,19 +453,42 @@ def _cast_rays(
         hits = pd.DataFrame({"ray": ray_i[pair], "parcel": par_i[pair], "dist": dist})
         hits = hits.groupby(["ray", "parcel"], as_index=False, sort=False)["dist"].min()
         hits = hits.sort_values(["ray", "dist", "parcel"], ignore_index=True)
+        ray, d = hits["ray"].values, hits["dist"].values
         solid = np.ones(len(hits), dtype=bool)
         if see_through is not None:
             solid = ~see_through[hits["parcel"].values]
-        by_ray = hits["ray"].values
-        # how many solid parcels the ray has entered before this one, and where the first was
-        before = pd.Series(solid).groupby(by_ray).cumsum().values - solid
-        first = hits["dist"].where(solid & (before == 0)).groupby(by_ray).transform("min").values
-        beyond = hits["dist"].values - np.where(np.isnan(first), np.inf, first)
-        keep = np.where(solid, (before == 0) | ((before == 1) & (beyond <= through_depth)), beyond <= through_depth)
-        if through_depth <= 0:
-            keep &= ~solid | (before == 0)
-        hits["through"] = beyond > 0
-        hits = hits[keep]
+
+        # For each hit: how many solid parcels the ray entered before it, and the sum
+        # of the distances at which it did. Parcels entered at the same place form one
+        # step, and do not count as before one another.
+        new_ray = np.r_[True, ray[1:] != ray[:-1]]
+        new_step = new_ray | np.r_[True, np.diff(d) > _SAME_PLACE]
+        step_start = np.flatnonzero(new_step)[np.cumsum(new_step) - 1]
+        ray_start = np.flatnonzero(new_ray)[np.cumsum(new_ray) - 1]
+        count = np.r_[0, np.cumsum(solid)]
+        total = np.r_[0.0, np.cumsum(np.where(solid, d, 0.0))]
+        in_way = count[step_start] - count[ray_start]
+        in_way_dist = total[step_start] - total[ray_start]
+
+        if hosts is not None and len(hosts) > 0:
+            # take out of the way the parcels that contain this one
+            hits["row"] = np.arange(len(hits))
+            hits["solid"] = solid
+            inner = hits[["ray", "parcel", "dist", "row"]].merge(hosts, on="parcel")
+            inner = inner.merge(
+                hits[["ray", "parcel", "dist", "solid"]].rename(
+                    columns={"parcel": "host", "dist": "host_dist", "solid": "host_solid"}
+                ),
+                on=["ray", "host"],
+            )
+            inner = inner[inner["host_solid"] & (inner["host_dist"] < inner["dist"] - _SAME_PLACE)]
+            np.subtract.at(in_way, inner["row"].values, 1)
+            np.subtract.at(in_way_dist, inner["row"].values, inner["host_dist"].values)
+            hits = hits.drop(columns=["row", "solid"])
+
+        behind_one = (in_way == 1) & (through_depth > 0) & (d - in_way_dist <= through_depth)
+        hits["through"] = in_way > 0
+        hits = hits[(in_way == 0) | behind_one]
         hits["ray"] += start
         found.append(hits)
 
@@ -447,6 +499,39 @@ def _cast_rays(
     return hits["ray"].values, hits["parcel"].values, hits["dist"].values, hits["through"].values
 
 
+def _share_host_frontage(agg: pd.DataFrame, hosts: pd.DataFrame, area: np.ndarray) -> pd.DataFrame:
+    """Give parcels with no real frontage of their own that of the parcel they lie in:
+    the smallest one that has some, where they lie in several."""
+    total = agg.groupby("_parcel")["frontage"].sum()
+    fronting = total.index[total >= _OWN_FRONTAGE]
+    pairs = hosts[hosts["host"].isin(fronting) & ~hosts["parcel"].isin(fronting)]
+    if len(pairs) == 0:
+        return agg
+    pairs = pairs.assign(host_area=area[pairs["host"].values])
+    pairs = pairs.sort_values("host_area").drop_duplicates("parcel")
+    given = pairs[["parcel", "host"]].merge(agg, left_on="host", right_on="_parcel")
+    given["_parcel"] = given["parcel"]
+    given["shared"] = given["frontage"]
+    given["through"] = 0.0
+    own = agg[~agg["_parcel"].isin(pairs["parcel"])]
+    return pd.concat([own, given[agg.columns]], ignore_index=True)
+
+
+def _parcel_hosts(parcel_geoms: np.ndarray) -> pd.DataFrame:
+    """Which parcels lie inside which larger ones: a condominium's units inside its
+    common land. Returns rows of ``parcel`` and ``host``, as indices."""
+    area = shapely.area(parcel_geoms)
+    tree = STRtree(parcel_geoms)
+    inner, host = tree.query(shapely.point_on_surface(parcel_geoms), predicate="within")
+    bigger = area[host] >= _HOST_MIN_RATIO * area[inner]
+    inner, host = inner[bigger], host[bigger]
+    if len(inner) > 0:
+        shared = shapely.area(shapely.intersection(parcel_geoms[inner], parcel_geoms[host]))
+        inside = shared >= _HOST_MIN_INSIDE * area[inner]
+        inner, host = inner[inside], host[inside]
+    return pd.DataFrame({"parcel": inner, "host": host})
+
+
 _M_TO_FT = 3.28084
 
 NO_FRONTAGE = "NONE"
@@ -454,6 +539,7 @@ UNNAMED = "UNNAMED"
 NO_REVIEW = "NONE"
 MIXED_TYPES = "mixed_types"
 BEHIND_PARCEL = "behind_parcel"
+COMMON_LAND = "common_land"
 
 
 def summarize_shape_frontage(
@@ -513,7 +599,8 @@ def summarize_shape_frontage(
         - ``<stem>_name``: the name of the feature the parcel has the most frontage on
           (with ``name_field``)
         - ``<stem>_review``: why the parcel deserves a second look, or "NONE":
-          "behind_parcel" if at least ``review_share`` of its frontage was reached
+          "common_land" if at least ``review_share`` of its frontage is that of
+          the parcel containing it, else "behind_parcel" if as much was reached
           through another parcel, else the reason given by the doubtful features it
           mostly fronts on, else "mixed_types".
     """
@@ -559,6 +646,9 @@ def summarize_shape_frontage(
     if "through" in df.columns:
         through = df.groupby(key)["through"].sum().reindex(out.index).fillna(0.0)
         review[(through >= review_share * total.reindex(out.index)).values] = BEHIND_PARCEL
+    if "shared" in df.columns:
+        shared = df.groupby(key)["shared"].sum().reindex(out.index).fillna(0.0)
+        review[(shared >= review_share * total.reindex(out.index)).values] = COMMON_LAND
     out[f"{stem}_review"] = review
 
     if name_field is not None:

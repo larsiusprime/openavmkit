@@ -184,7 +184,7 @@ def test_group_fields_break_frontage_out_per_feature():
     # a lot between two canals fronts on both
     parcels = _parcels({"between": _box(20, 20, 70, 60)})
     out = calc_shape_frontage(parcels, shapes, group_fields=["kind", "name"])
-    assert list(out.columns) == ["key", "kind", "name", "frontage", "distance", "through"]
+    assert list(out.columns) == ["key", "kind", "name", "frontage", "distance", "through", "shared"]
     by_name = dict(zip(out["name"], out["frontage"]))
     assert by_name["south canal"] == pytest.approx(50, abs=1.5)
     assert by_name["north canal"] == pytest.approx(50, abs=1.5)
@@ -210,7 +210,7 @@ def test_nothing_to_measure_returns_an_empty_frame():
     parcels = _parcels({"far": _box(0, 500, 10, 510)})
     out = calc_shape_frontage(parcels, _gdf([CANAL]))
     assert out.empty
-    assert list(out.columns) == ["key", "frontage", "distance", "through"]
+    assert list(out.columns) == ["key", "frontage", "distance", "through", "shared"]
     assert calc_shape_frontage(parcels, _gdf([])).empty
 
 
@@ -728,3 +728,53 @@ def test_parcels_reached_through_another_are_marked_for_review():
     assert out["water_review"].to_dict() == {"bank": "NONE", "lot": "behind_parcel", "south": "NONE"}
     out = enrich_df_frontage(parcels, _gdf([CANAL]), "water", s, {"through_depth": 0}).set_index("key")
     assert not out.loc["lot", "is_water"]
+
+
+def test_stacked_units_each_get_the_frontage_of_their_shared_footprint():
+    footprint = _box(0, 20, 60, 50)
+    parcels = _parcels({"floor_1": footprint, "floor_2": footprint, "floor_3": footprint, "next_door": _box(60, 20, 100, 50)})
+    out = calc_shape_frontage(parcels, _gdf([CANAL]), through_depth=0).set_index("key")
+    for unit in ("floor_1", "floor_2", "floor_3"):
+        assert out.loc[unit, "frontage"] == pytest.approx(60, abs=1.5)
+        assert out.loc[unit, "through"] == 0
+    assert out.loc["next_door", "frontage"] == pytest.approx(40, abs=1.5)
+
+
+def test_units_inside_common_land_are_reached_through_it():
+    # a condominium: common land on the canal, two buildings inside it, one behind the other
+    parcels = _parcels(
+        {
+            "common": _box(0, 20, 100, 120),
+            "front_a": _box(10, 40, 40, 60),  # 20 m back from the shore, across the common land
+            "front_b": _box(10, 40, 40, 60),  # stacked on front_a
+            "back": _box(10, 80, 40, 100),
+            "outside": _box(100, 40, 130, 60),  # beside the common land, not in it
+        }
+    )
+    out = calc_shape_frontage(
+        parcels, _gdf([CANAL]), through_depth=0, share_common_land=False
+    ).set_index("key")
+    assert out.loc["common", "frontage"] == pytest.approx(100, abs=1.5)
+    for unit in ("front_a", "front_b"):
+        assert out.loc[unit, "frontage"] == pytest.approx(30, abs=1.5)
+        assert out.loc[unit, "distance"] == pytest.approx(20, abs=0.01)
+        assert out.loc[unit, "through"] == 0  # common land is not in the way of its own units
+    assert "back" not in out.index
+    assert "outside" not in out.index
+
+    # the building no ray reaches still shares in the frontage of the land it stands on
+    out = calc_shape_frontage(parcels, _gdf([CANAL])).set_index("key")
+    assert out.loc["back", "frontage"] == pytest.approx(100, abs=1.5)
+    assert out.loc["back", "shared"] == out.loc["back", "frontage"]
+    assert out.loc["front_a", "frontage"] == pytest.approx(30, abs=1.5)  # its own
+    assert out.loc["front_a", "shared"] == 0
+    assert "outside" not in out.index
+    s = {"locality": {"units": "metric"}}
+    review = enrich_df_frontage(parcels, _gdf([CANAL]), "water", s, {}).set_index("key")["water_review"]
+    assert review.to_dict() == {
+        "common": "NONE", "front_a": "NONE", "front_b": "NONE", "back": "common_land", "outside": "NONE",
+    }
+
+    # an ordinary lot of the same depth in front does block: it does not contain them
+    lots = _parcels({"front_lot": _box(0, 20, 100, 40), "behind": _box(10, 40, 40, 60)})
+    assert "behind" not in calc_shape_frontage(lots, _gdf([CANAL])).set_index("key").index
