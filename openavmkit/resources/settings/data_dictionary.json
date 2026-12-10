@@ -875,7 +875,7 @@
 	},
 	"osm_waterfront_review":{
 		"name": "Waterfront type review reason",
-		"description": "Why the parcel's waterfront type (from Open Street Map) is a close call worth checking: untagged_shape, tag_vs_shape, canal_width, openness, bay_polygon or mixed_types; NONE if it is not, or the parcel is not waterfront",
+		"description": "Why the parcel's waterfront type (from Open Street Map) or frontage is worth checking: behind_parcel, untagged_shape, tag_vs_shape, canal_width, openness, bay_polygon or mixed_types; NONE if it is not, or the parcel is not waterfront",
 		"type": "string",
 		"groups": ["location", "osm"],
 		"source": "derived"

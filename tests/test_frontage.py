@@ -72,15 +72,46 @@ def test_lot_running_into_the_water_is_credited_and_blocks_nothing_else():
 
 
 def test_parcel_that_is_the_water_does_not_swallow_the_frontage():
-    # the canal itself is a parcel (a right-of-way, a submerged lot)
+    # the canal itself is a parcel (a right-of-way, a submerged lot), wider than any strip
     parcels = _parcels({"canal_parcel": _box(-1, -1, 101, 21), "lot": _box(0, 21, 50, 50)})
-    f = _frontage(calc_shape_frontage(parcels, _gdf([CANAL])))
-    assert "canal_parcel" not in f
+    out = calc_shape_frontage(parcels, _gdf([CANAL]), through_depth=0)
+    f = _frontage(out)
     assert f["lot"] == pytest.approx(50, abs=1.5)
+    assert out.set_index("key").loc["lot", "through"] == 0  # it is not in the way
+    assert f["canal_parcel"] == pytest.approx(240, abs=1.5)  # the shore lies within it
 
     # with the rule off, the water parcel is the first thing every ray meets
-    f = _frontage(calc_shape_frontage(parcels, _gdf([CANAL]), max_overlap_frac=1.0))
+    f = _frontage(calc_shape_frontage(parcels, _gdf([CANAL]), max_overlap_frac=1.0, through_depth=0))
     assert "lot" not in f
+
+
+def test_lots_behind_a_shore_strip_front_on_the_water_too():
+    # a 5 m bank held in common runs along the north side of the canal
+    parcels = _parcels(
+        {
+            "bank": _box(0, 20, 100, 25),
+            "lot_a": _box(0, 25, 40, 60),
+            "lot_b": _box(40, 25, 100, 60),
+            "second_row": _box(0, 60, 100, 95),
+            "south": _box(0, -40, 100, 0),  # deep, and on the water itself
+            "behind_south": _box(0, -80, 100, -40),
+        }
+    )
+    out = calc_shape_frontage(parcels, _gdf([CANAL])).set_index("key")
+    assert out.loc["bank", "frontage"] == pytest.approx(100, abs=1.5)
+    assert out.loc["lot_a", "frontage"] == pytest.approx(40, abs=1.5)
+    assert out.loc["lot_b", "frontage"] == pytest.approx(60, abs=1.5)
+    assert out.loc["lot_a", "through"] == out.loc["lot_a", "frontage"]
+    assert out.loc["lot_a", "distance"] == pytest.approx(5, abs=0.01)
+    assert out.loc["bank", "through"] == 0
+    assert out.loc["south", "through"] == 0
+    # only one parcel is seen through, and only a shallow one
+    assert "second_row" not in out.index
+    assert "behind_south" not in out.index
+
+    # a bank deeper than the strips allowed for stops the ray
+    assert "lot_a" not in calc_shape_frontage(parcels, _gdf([CANAL]), through_depth=3).set_index("key").index
+    assert "lot_a" not in calc_shape_frontage(parcels, _gdf([CANAL]), through_depth=0).set_index("key").index
 
 
 def test_seam_between_two_pieces_of_one_water_body_is_not_shore():
@@ -153,7 +184,7 @@ def test_group_fields_break_frontage_out_per_feature():
     # a lot between two canals fronts on both
     parcels = _parcels({"between": _box(20, 20, 70, 60)})
     out = calc_shape_frontage(parcels, shapes, group_fields=["kind", "name"])
-    assert list(out.columns) == ["key", "kind", "name", "frontage", "distance"]
+    assert list(out.columns) == ["key", "kind", "name", "frontage", "distance", "through"]
     by_name = dict(zip(out["name"], out["frontage"]))
     assert by_name["south canal"] == pytest.approx(50, abs=1.5)
     assert by_name["north canal"] == pytest.approx(50, abs=1.5)
@@ -179,7 +210,7 @@ def test_nothing_to_measure_returns_an_empty_frame():
     parcels = _parcels({"far": _box(0, 500, 10, 510)})
     out = calc_shape_frontage(parcels, _gdf([CANAL]))
     assert out.empty
-    assert list(out.columns) == ["key", "frontage", "distance"]
+    assert list(out.columns) == ["key", "frontage", "distance", "through"]
     assert calc_shape_frontage(parcels, _gdf([])).empty
 
 
@@ -261,7 +292,7 @@ def test_plain_shapes_need_no_type_or_name():
     entry = {"source": "water"}
     out = enrich_df_frontage(_lots(), _water(), "water", _settings(entry), entry)
     new = sorted(set(out.columns) - {"key", "geometry"})
-    assert new == ["is_water", "water_frontage_ft"]
+    assert new == ["is_water", "water_frontage_ft", "water_review"]
 
 
 def test_settings_driven_enrichment_reads_the_users_own_shapes(tmp_path, monkeypatch):
@@ -687,3 +718,13 @@ def test_osm_downloads_are_retried_only_when_the_server_is_at_fault(monkeypatch)
     with pytest.raises(KeyError):
         osm.osm_download_with_retries(bug)
     assert waits == []
+
+
+def test_parcels_reached_through_another_are_marked_for_review():
+    parcels = _parcels({"bank": _box(0, 20, 100, 25), "lot": _box(0, 25, 100, 60), "south": _box(0, -40, 100, 0)})
+    s = {"locality": {"units": "metric"}}
+    out = enrich_df_frontage(parcels, _gdf([CANAL]), "water", s, {}).set_index("key")
+    assert out["water_frontage_m"].to_dict() == pytest.approx({"bank": 100, "lot": 100, "south": 100}, abs=1.5)
+    assert out["water_review"].to_dict() == {"bank": "NONE", "lot": "behind_parcel", "south": "NONE"}
+    out = enrich_df_frontage(parcels, _gdf([CANAL]), "water", s, {"through_depth": 0}).set_index("key")
+    assert not out.loc["lot", "is_water"]

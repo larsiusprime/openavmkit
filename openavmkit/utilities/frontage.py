@@ -45,13 +45,20 @@ def calc_shape_frontage(
     line_sides: str = "both",
     ray_length_field: str | None = None,
     chunk_size: int = 250_000,
+    through_depth: float = 15.0,
 ) -> pd.DataFrame:
     """Measure how much of each parcel fronts on a set of shapes.
 
     Polygon shapes cast rays outward from their perimeter (holes included, so an
     island's parcels front on the lake around it). Line shapes cast rays to both
-    sides, unless ``line_sides`` says otherwise. Each ray credits the first parcel it meets, so a parcel behind another one
-    gets no frontage, and a parcel the shape's edge runs through is credited directly.
+    sides, unless ``line_sides`` says otherwise. Each ray credits the first parcel it
+    meets, so a parcel behind another one gets no frontage, and a parcel the shape's
+    edge runs through is credited directly.
+
+    One parcel behind another does get frontage where the one in front is only a
+    strip along the shore: a lake bank, a seawall or a beach held in common, with
+    the lots that look onto the water lying just behind it. A ray that has entered its
+    first parcel also credits the next, if it reaches it within ``through_depth``.
 
     Parameters
     ----------
@@ -75,9 +82,10 @@ def calc_shape_frontage(
         that a ray or two merely clipped. Default is 0.0 (keep everything).
     max_overlap_frac : float, optional
         A parcel with more than this fraction of its area inside the polygon shapes is
-        treated as part of the shape (a parcel that *is* the canal, a submerged lot)
-        rather than as fronting on it: it gets no frontage and rays pass through it to
-        the parcels behind. Default is 0.5. Set to 1.0 to disable.
+        treated as part of the shape (a parcel that *is* the canal, a lot platted out
+        into the lake): it is credited with the shore that lies within it, but rays
+        pass through it to the parcels behind as if it were not there. Default is 0.5.
+        Set to 1.0 to disable.
     close_gaps : float, optional
         Polygons closer together than about twice this many meters are treated as
         touching, so the sliver between two imperfectly matched pieces of the same
@@ -95,6 +103,10 @@ def calc_shape_frontage(
         against a seawalled canal). Shapes with no value use ``max_ray_length``.
     chunk_size : int, optional
         Number of rays to intersect at a time. Lower it to use less memory.
+    through_depth : float, optional
+        How deep, in meters along the ray, the first parcel a ray enters may be for
+        the ray to carry on and credit the parcel behind it as well. Both are
+        credited. Default is 15.0. Set to 0 for rays to stop at the first parcel.
 
     Returns
     -------
@@ -107,13 +119,15 @@ def calc_shape_frontage(
         - ``frontage``: meters of perimeter credited to the parcel
         - ``distance``: meters from the perimeter to the parcel at its closest ray
           (0 where the edge touches or runs through the parcel)
+        - ``through``: how many of the meters of ``frontage`` were reached through
+          another parcel
 
         Parcels with no frontage are absent.
     """
     if line_sides not in ("both", "left", "right"):
         raise ValueError(f'line_sides must be "both", "left" or "right", not "{line_sides}".')
     group_fields = list(group_fields or [])
-    out_cols = [key] + group_fields + ["frontage", "distance"]
+    out_cols = [key] + group_fields + ["frontage", "distance", "through"]
     empty = pd.DataFrame(columns=out_cols)
 
     if parcels is None or shapes is None or len(parcels) == 0 or len(shapes) == 0:
@@ -147,6 +161,7 @@ def calc_shape_frontage(
         return empty
 
     parcel_geoms = np.asarray(par.geometry.values)
+    see_through = np.zeros(len(parcel_geoms), dtype=bool)
     union = None
     union_test = None
     if len(polys) > 0:
@@ -155,9 +170,7 @@ def calc_shape_frontage(
         if close_gaps > 0:
             union_test = shapely.buffer(union, close_gaps)
         shapely.prepare(union_test)
-        parcel_geoms = _drop_parcels_inside(
-            parcel_geoms, polys.geometry.values, max_overlap_frac
-        )
+        see_through = _parcels_inside(parcel_geoms, polys.geometry.values, max_overlap_frac)
 
     parts = []
     if len(polys) > 0:
@@ -183,22 +196,23 @@ def calc_shape_frontage(
         lengths = pd.concat([polys[ray_length_field], lines[ray_length_field]], ignore_index=True)
         lengths = pd.to_numeric(lengths, errors="coerce").fillna(max_ray_length).values
         ray_length = lengths[samples["src"]]
-    hit_parcel, hit_dist = _cast_rays(
-        samples["xy"], samples["normal"], parcel_geoms, ray_length, chunk_size
+    hit_ray, hit_parcel, hit_dist, hit_through = _cast_rays(
+        samples["xy"], samples["normal"], parcel_geoms, ray_length, chunk_size,
+        through_depth, see_through,
     )
-    hit = hit_parcel >= 0
-    if not hit.any():
+    if len(hit_ray) == 0:
         return empty
 
     df = pd.DataFrame(
         {
-            "_parcel": hit_parcel[hit],
-            "_point": samples["point"][hit],
-            "_src": samples["src"][hit],
-            "frontage": samples["weight"][hit],
-            "distance": hit_dist[hit],
+            "_parcel": hit_parcel,
+            "_point": samples["point"][hit_ray],
+            "_src": samples["src"][hit_ray],
+            "frontage": samples["weight"][hit_ray],
+            "distance": hit_dist,
         }
     )
+    df["through"] = df["frontage"].where(hit_through, 0.0)
     # a line running through a parcel reaches it from both sides: count that stretch once
     df = df.sort_values("distance").drop_duplicates(["_point", "_parcel"])
     by = ["_parcel"]
@@ -210,7 +224,7 @@ def calc_shape_frontage(
         by += group_fields
     agg = (
         df.groupby(by, dropna=False, sort=True)
-        .agg(frontage=("frontage", "sum"), distance=("distance", "min"))
+        .agg(frontage=("frontage", "sum"), distance=("distance", "min"), through=("through", "sum"))
         .reset_index()
     )
     agg[key] = par[key].values[agg["_parcel"].values]
@@ -234,27 +248,23 @@ def _make_valid(geoms: np.ndarray) -> np.ndarray:
     return geoms
 
 
-def _drop_parcels_inside(
+def _parcels_inside(
     parcel_geoms: np.ndarray, poly_geoms: np.ndarray, max_overlap_frac: float
 ) -> np.ndarray:
-    """Blank out parcels that lie mostly inside the polygons, so rays ignore them."""
+    """Which parcels lie mostly inside the polygons."""
+    inside = np.zeros(len(parcel_geoms), dtype=bool)
     if max_overlap_frac >= 1.0:
-        return parcel_geoms
+        return inside
     # query with the (few, large) polygons so that it is they that get prepared: testing
     # every parcel against an unprepared county-sized polygon is far slower
     tree = STRtree(parcel_geoms)
     poly_i, par_i = tree.query(poly_geoms, predicate="intersects")
     if len(par_i) == 0:
-        return parcel_geoms
+        return inside
     inter = shapely.area(shapely.intersection(parcel_geoms[par_i], poly_geoms[poly_i]))
     covered = np.zeros(len(parcel_geoms))
     np.add.at(covered, par_i, inter)
-    inside = covered > max_overlap_frac * shapely.area(parcel_geoms)
-    if not inside.any():
-        return parcel_geoms
-    parcel_geoms = np.array(parcel_geoms, dtype=object)
-    parcel_geoms[inside] = None
-    return parcel_geoms
+    return covered > max_overlap_frac * shapely.area(parcel_geoms)
 
 
 def _sample_vertices(geoms: np.ndarray, spacing: float, closed: bool) -> dict:
@@ -380,17 +390,23 @@ def _cast_rays(
     parcel_geoms: np.ndarray,
     max_ray_length: float | np.ndarray,
     chunk_size: int,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Find the first parcel along each ray.
+    through_depth: float = 0.0,
+    see_through: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Find the parcels each ray reaches.
 
-    Returns the index of the parcel hit by each ray (-1 for none) and the distance
-    from the ray's origin to it.
+    That is the first parcel along the ray, and the next one too if the ray enters it
+    within ``through_depth`` of entering the first. Parcels marked ``see_through``
+    are reached as well, up to the same distance, without counting as either.
+
+    Returns one entry per ray and parcel reached: the index of the ray, the index of
+    the parcel, the distance from the ray's origin to where it enters the parcel, and
+    whether it got there through another parcel.
     """
     n = len(origins)
     lengths = np.broadcast_to(np.asarray(max_ray_length, dtype=float), (n,))
-    hit_parcel = np.full(n, -1, dtype=np.int64)
-    hit_dist = np.full(n, np.nan)
     tree = STRtree(parcel_geoms)
+    found = []
 
     for start in range(0, n, chunk_size):
         o = origins[start : start + chunk_size]
@@ -406,11 +422,29 @@ def _cast_rays(
             continue
         dist = np.hypot(*(xy - o[ray_i[pair]]).T)
         hits = pd.DataFrame({"ray": ray_i[pair], "parcel": par_i[pair], "dist": dist})
-        first = hits.sort_values(["ray", "dist", "parcel"]).drop_duplicates("ray")
-        hit_parcel[start + first["ray"].values] = first["parcel"].values
-        hit_dist[start + first["ray"].values] = first["dist"].values
+        hits = hits.groupby(["ray", "parcel"], as_index=False, sort=False)["dist"].min()
+        hits = hits.sort_values(["ray", "dist", "parcel"], ignore_index=True)
+        solid = np.ones(len(hits), dtype=bool)
+        if see_through is not None:
+            solid = ~see_through[hits["parcel"].values]
+        by_ray = hits["ray"].values
+        # how many solid parcels the ray has entered before this one, and where the first was
+        before = pd.Series(solid).groupby(by_ray).cumsum().values - solid
+        first = hits["dist"].where(solid & (before == 0)).groupby(by_ray).transform("min").values
+        beyond = hits["dist"].values - np.where(np.isnan(first), np.inf, first)
+        keep = np.where(solid, (before == 0) | ((before == 1) & (beyond <= through_depth)), beyond <= through_depth)
+        if through_depth <= 0:
+            keep &= ~solid | (before == 0)
+        hits["through"] = beyond > 0
+        hits = hits[keep]
+        hits["ray"] += start
+        found.append(hits)
 
-    return hit_parcel, hit_dist
+    if not found:
+        empty = np.empty(0, dtype=np.int64)
+        return empty, empty, np.empty(0), np.empty(0, dtype=bool)
+    hits = pd.concat(found, ignore_index=True)
+    return hits["ray"].values, hits["parcel"].values, hits["dist"].values, hits["through"].values
 
 
 _M_TO_FT = 3.28084
@@ -419,6 +453,7 @@ NO_FRONTAGE = "NONE"
 UNNAMED = "UNNAMED"
 NO_REVIEW = "NONE"
 MIXED_TYPES = "mixed_types"
+BEHIND_PARCEL = "behind_parcel"
 
 
 def summarize_shape_frontage(
@@ -477,9 +512,10 @@ def summarize_shape_frontage(
         - ``<stem>_type``: the type the parcel has the most frontage on (with ``type_field``)
         - ``<stem>_name``: the name of the feature the parcel has the most frontage on
           (with ``name_field``)
-        - ``<stem>_review``: why the parcel's type deserves a second look, or "NONE"
-          (with ``type_field`` or ``review_field``). Either the reason given by the
-          doubtful features it mostly fronts on, or "mixed_types".
+        - ``<stem>_review``: why the parcel deserves a second look, or "NONE":
+          "behind_parcel" if at least ``review_share`` of its frontage was reached
+          through another parcel, else the reason given by the doubtful features it
+          mostly fronts on, else "mixed_types".
     """
     mult = _M_TO_FT if unit == "ft" else 1.0
     col_total = f"{stem}_frontage_{unit}"
@@ -500,28 +536,30 @@ def summarize_shape_frontage(
         top = by_type.reset_index().sort_values("frontage", ascending=False)
         out[f"{stem}_type"] = top.drop_duplicates(key).set_index(key)[type_field]
 
-    if type_field is not None or review_field is not None:
-        review = pd.Series(NO_REVIEW, index=out.index, dtype=object)
-        main = df
-        if type_field is not None:
-            per_parcel = by_type.groupby(level=0)
-            second = per_parcel.sum() - per_parcel.max()
-            mixed = second.reindex(out.index).fillna(0.0) >= mixed_share * total.reindex(out.index)
-            review[mixed.values] = MIXED_TYPES
-            main = df[df[type_field].values == out[f"{stem}_type"].reindex(df[key]).values]
-        if review_field is not None:
-            main_total = main.groupby(key)["frontage"].sum()
-            doubt = main[main[review_field].notna()]
-            flagged = doubt.groupby(key)["frontage"].sum()
-            flagged = flagged[flagged >= review_share * main_total.reindex(flagged.index)]
-            by_reason = doubt.groupby([key, review_field])["frontage"].sum().reset_index()
-            reason = (
-                by_reason.sort_values("frontage", ascending=False)
-                .drop_duplicates(key)
-                .set_index(key)[review_field]
-            )
-            review[flagged.index] = reason.reindex(flagged.index).values
-        out[f"{stem}_review"] = review
+    review = pd.Series(NO_REVIEW, index=out.index, dtype=object)
+    main = df
+    if type_field is not None:
+        per_parcel = by_type.groupby(level=0)
+        second = per_parcel.sum() - per_parcel.max()
+        mixed = second.reindex(out.index).fillna(0.0) >= mixed_share * total.reindex(out.index)
+        review[mixed.values] = MIXED_TYPES
+        main = df[df[type_field].values == out[f"{stem}_type"].reindex(df[key]).values]
+    if review_field is not None:
+        main_total = main.groupby(key)["frontage"].sum()
+        doubt = main[main[review_field].notna()]
+        flagged = doubt.groupby(key)["frontage"].sum()
+        flagged = flagged[flagged >= review_share * main_total.reindex(flagged.index)]
+        by_reason = doubt.groupby([key, review_field])["frontage"].sum().reset_index()
+        reason = (
+            by_reason.sort_values("frontage", ascending=False)
+            .drop_duplicates(key)
+            .set_index(key)[review_field]
+        )
+        review[flagged.index] = reason.reindex(flagged.index).values
+    if "through" in df.columns:
+        through = df.groupby(key)["through"].sum().reindex(out.index).fillna(0.0)
+        review[(through >= review_share * total.reindex(out.index)).values] = BEHIND_PARCEL
+    out[f"{stem}_review"] = review
 
     if name_field is not None:
         df[name_field] = df[name_field].fillna(UNNAMED)
@@ -627,10 +665,9 @@ def classify_coastline(
         for reach in reaches:
             if len(todo) == 0:
                 break
-            _, d = _cast_rays(ray_origins[todo], dirs[todo], pieces, reach, 50_000)
-            found = ~np.isnan(d)
-            dist[todo[found]] = d[found]
-            todo = todo[~found]
+            ray, _, d, _ = _cast_rays(ray_origins[todo], dirs[todo], pieces, reach, 50_000)
+            dist[todo[ray]] = d
+            todo = np.delete(todo, ray)
         return dist.reshape(len(which), k)
 
     # Most of a developed coast's length is narrow water, which a short look straight

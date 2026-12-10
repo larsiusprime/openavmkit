@@ -1070,7 +1070,8 @@ Each key under `frontage` other than `enabled` is one set of shapes. Its id name
 | `min_frontage` | `3.0` | **Meters.** A parcel with less total frontage than this is treated as having none: it discards lots that merely touch the shape at a corner. |
 | `max_ray_length` | `25.0` | **Meters.** The widest gap between the shape's edge and a parcel that still counts as fronting. Raise it where the shapes are loosely drawn or a wide beach lies between the two; lower it to be stricter. |
 | `spacing` | `1.0` | **Meters** between sample points. Frontage is accurate to roughly one spacing per corner; smaller is slower. |
-| `max_overlap_frac` | `0.5` | Parcels with more than this share of their area inside the shapes are treated as part of the shape. `1.0` turns the rule off. |
+| `max_overlap_frac` | `0.5` | Parcels with more than this share of their area inside the shapes are treated as part of the shape (a parcel that *is* the canal, a lot platted out into the lake): they are credited with the shore that lies inside them, and rays pass through them to the parcels behind. `1.0` turns the rule off. |
+| `through_depth` | `15.0` | **Meters.** A ray that enters a parcel no deeper than this also credits the parcel behind it: see [Lots behind a shore strip](#lots-behind-a-shore-strip). `0` makes every ray stop at the first parcel. |
 | `close_gaps` | `0.5` | **Meters.** Shapes closer together than about twice this are treated as touching. |
 | `line_sides` | `"both"` | For line shapes: cast rays to `"both"` sides, or only to the `"left"` or `"right"` of the direction each line is drawn in. Use one side when your lines are drawn with a known side facing the parcels, so a ray is not cast across a narrow channel onto the far bank's lots. Coincident lines (the same line listed twice) are counted once either way. |
 | `ray_length_field` | none | A column of the shapes giving each shape its own ray length in meters, overriding `max_ray_length` for it: for when some shapes sit further from their parcels than others. |
@@ -1088,19 +1089,28 @@ For an entry with id `<id>` (shown for `waterfront`, imperial):
 | `<id>_<type>_ft` | numeric | Frontage on each type (`waterfront_canal_ft`, `waterfront_gulf_ft`, …). One column per type present in the shapes, `0` where the parcel has none. Only with `type_field`. |
 | `<id>_type` | categorical | The type the parcel has the most frontage on; `NONE` for parcels with no frontage. Only with `type_field`. |
 | `<id>_name` | categorical | Name of the shape the parcel has the most frontage on; `UNNAMED` if that shape has no name, `NONE` for parcels with no frontage. Only with `name_field`. |
-| `<id>_review` | categorical | Why the parcel's `<id>_type` deserves a second look, or `NONE`. Only with `type_field` or `review_field`. |
+| `<id>_review` | categorical | Why the parcel deserves a second look, or `NONE`: see [Flagging doubtful parcels](#flagging-doubtful-parcels-for-review). |
 
 Nothing is ever left missing, so these need no `data.process.fill` rule. All of them are **classified automatically as land fields** (numeric / boolean / categorical as above): the column names depend on your ids and your shapes' types, so they are derived from the `frontage` settings rather than listed in `field_classification`. Add them to a model's `ind_vars` like any other field.
 
 An id that would produce a column the data already has is an error; pick another id.
 
+#### Lots behind a shore strip
+
+The lots that look onto a lake are very often not the first parcel back from the water. Between them and it lies a strip a few meters deep — a lake bank or drainage easement owned by the homeowners' association, a seawall, a beach or a boardwalk held in common — and a ray that stopped at the first parcel would give the whole shore to that strip and nothing to the lots. So a ray that enters its first parcel **carries on for up to `through_depth` meters** (15 by default), and if it enters a second parcel in that distance, credits that one too. Both get the frontage. Only one parcel is ever passed through, and the second must still lie within `max_ray_length` of the shape.
+
+This is deliberately generous: the aim is that no parcel that fronts on the shape is left without frontage. The price is that some second-row parcels get in — behind a strip that really is someone's narrow lot, or the corner of one — so every parcel that got most of its frontage this way is marked `behind_parcel` in `<id>_review`, to be checked or filtered out. On Lee County, FL it raised the share of the assessor's lake-front lots that were found from 59% to 77%; of the parcels it added, the assessor records water for about two thirds (against nine tenths of the rest), and most of the remainder sit behind common tracts the assessor has not coded for water at all.
+
 #### Flagging doubtful parcels for review
 
 `<id>_type` is one answer per parcel, and some answers are shakier than others. `<id>_review` says which, and why:
 
+- **`behind_parcel`** — at least `review_share` of the parcel's frontage was reached through another parcel ([above](#lots-behind-a-shore-strip)). It is near the shape, but may not be on it.
 - **`mixed_types`** — the parcel fronts on more than one type, and the others together make up at least `mixed_share` of its frontage: a corner lot with a canal on one side and a bay on the other. Its `<id>_type` is only the larger part of the story; the per-type columns tell the rest.
 - **A reason from your shapes** — with `review_field`, at least `review_share` of the parcel's frontage on its main type comes from shapes you marked as doubtful, and the column holds the reason those shapes give (the one with the most frontage, if several). Use it to carry your own uncertainty through: a `review` column in your waterbodies file reading `"unverified"` on the polygons nobody has checked.
-- **`NONE`** — neither, or no frontage at all.
+- **`NONE`** — none of these, or no frontage at all.
+
+Where several apply, the first in this list that does is the one reported.
 
 It is meant for people, to steer a review to the parcels most likely to be wrong, rather than as a model variable. The built-in OpenStreetMap waterfront fills it in by itself: see [which calls are flagged](#which-calls-are-flagged-for-review).
 
@@ -1183,8 +1193,9 @@ Every rule above has a threshold, and water near a threshold could have gone eit
 | `openness` | `ocean` or `bay` | The share of open rays is within 0.15 of `ocean_share` — one ray either way. |
 | `bay_polygon` | `bay` | The shore is open enough to be ocean, and is `bay` only because OpenStreetMap maps a bay there. |
 | `mixed_types` | any | The parcel fronts on more than one type ([above](#flagging-doubtful-parcels-for-review)). |
+| `behind_parcel` | any | The parcel was reached through a shore strip ([above](#lots-behind-a-shore-strip)): the doubt is whether it is waterfront at all, not which kind. |
 
-A parcel is flagged when at least `review_share` (half) of its frontage on its main type is on such water. On Lee County, 11% of the waterfront parcels the assessor also types were flagged; the type agreed with the assessor's for 52–73% of them depending on the reason, against 93.5% of the rest, and they held over a third of all the disagreements. The flag does not catch water that is confidently wrong — a canal system tagged `water=lake` that is too wide to look like one, or a pond nobody mapped.
+A parcel is flagged when at least `review_share` (half) of its frontage on its main type is on such water. On Lee County, with rays stopping at the first parcel, 11% of the waterfront parcels the assessor also types were flagged for their type; it agreed with the assessor's for 52–73% of them depending on the reason, against 93.5% of the rest, and they held over a third of all the disagreements. The flag does not catch water that is confidently wrong — a canal system tagged `water=lake` that is too wide to look like one, or a pond nobody mapped.
 
 To settle a flagged parcel for good, fix the tag in OpenStreetMap, or override it with your own shapes.
 
@@ -1198,7 +1209,7 @@ To settle a flagged parcel for good, fix the tag in OpenStreetMap, or override i
 
 #### Checking the result
 
-If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry found 91,000 waterfront parcels among 560,000, reaching 79–94% of the lots the assessor records as canal-front; and of the 82,000 of them the assessor also assigns a kind of water, the type agreed for 91% (canal lots 91–97% `canal`, lake lots 88% `lake`, Gulf lots 88% `ocean`, bay lots 63% `bay`). Typing inland water by tag alone, without the shape rule, got half of those canal and lake lots right. Start a review with the parcels `osm_waterfront_review` flags. Where frontage itself disagrees, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
+If the assessor already records waterfront footage or a waterfront flag, compare. On Lee County, FL, frontage computed this way matched the assessor's recorded water length to within a few percent at the median for canal, Gulf, lake and river lots, both from the county's own open-water polygons and from OpenStreetMap. The OpenStreetMap waterfront entry found 108,000 waterfront parcels among 560,000. Of the lots for which the assessor records a length of water frontage it found 97% of those on canals, 92% on rivers, 90% on bays, 84% on the Gulf and 77% on lakes — but 8% of those on drainage ditches, which OpenStreetMap mostly maps as centerlines or not at all; and of the parcels it found that the assessor also assigns a kind of water, the type agreed for 91% (canal lots 91–97% `canal`, lake lots 88% `lake`, Gulf lots 88% `ocean`, bay lots 63% `bay`). Typing inland water by tag alone, without the shape rule, got half of those canal and lake lots right. Start a review with the parcels `osm_waterfront_review` flags. Where frontage itself disagrees, look first at `max_ray_length` (shapes drawn too far from the parcels) and at whether the water is in the shapes at all.
 
 ---
 
