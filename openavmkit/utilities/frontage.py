@@ -417,6 +417,8 @@ _M_TO_FT = 3.28084
 
 NO_FRONTAGE = "NONE"
 UNNAMED = "UNNAMED"
+NO_REVIEW = "NONE"
+MIXED_TYPES = "mixed_types"
 
 
 def summarize_shape_frontage(
@@ -428,6 +430,9 @@ def summarize_shape_frontage(
     name_field: str | None = None,
     min_frontage: float = 3.0,
     key: str = "key",
+    review_field: str | None = None,
+    review_share: float = 0.5,
+    mixed_share: float = 1 / 3,
 ) -> pd.DataFrame:
     """Turn the output of :func:`calc_shape_frontage` into one row of columns per parcel.
 
@@ -451,6 +456,15 @@ def summarize_shape_frontage(
         all. Default is 3.0.
     key : str, optional
         Name of the parcel key column. Default is "key".
+    review_field : str or None, optional
+        Column of ``frontage`` saying why a feature's type is in doubt, missing where
+        it is not.
+    review_share : float, optional
+        Share of a parcel's frontage on its main type that must come from doubtful
+        features for the parcel to be marked for review. Default is 0.5.
+    mixed_share : float, optional
+        Share of a parcel's frontage that a second type must have for the parcel to be
+        marked for review as fronting on mixed types. Default is 1/3.
 
     Returns
     -------
@@ -463,6 +477,9 @@ def summarize_shape_frontage(
         - ``<stem>_type``: the type the parcel has the most frontage on (with ``type_field``)
         - ``<stem>_name``: the name of the feature the parcel has the most frontage on
           (with ``name_field``)
+        - ``<stem>_review``: why the parcel's type deserves a second look, or "NONE"
+          (with ``type_field`` or ``review_field``). Either the reason given by the
+          doubtful features it mostly fronts on, or "mixed_types".
     """
     mult = _M_TO_FT if unit == "ft" else 1.0
     col_total = f"{stem}_frontage_{unit}"
@@ -482,6 +499,29 @@ def summarize_shape_frontage(
             out[f"{stem}_{t}_{unit}"] = out[f"{stem}_{t}_{unit}"].fillna(0.0) * mult
         top = by_type.reset_index().sort_values("frontage", ascending=False)
         out[f"{stem}_type"] = top.drop_duplicates(key).set_index(key)[type_field]
+
+    if type_field is not None or review_field is not None:
+        review = pd.Series(NO_REVIEW, index=out.index, dtype=object)
+        main = df
+        if type_field is not None:
+            per_parcel = by_type.groupby(level=0)
+            second = per_parcel.sum() - per_parcel.max()
+            mixed = second.reindex(out.index).fillna(0.0) >= mixed_share * total.reindex(out.index)
+            review[mixed.values] = MIXED_TYPES
+            main = df[df[type_field].values == out[f"{stem}_type"].reindex(df[key]).values]
+        if review_field is not None:
+            main_total = main.groupby(key)["frontage"].sum()
+            doubt = main[main[review_field].notna()]
+            flagged = doubt.groupby(key)["frontage"].sum()
+            flagged = flagged[flagged >= review_share * main_total.reindex(flagged.index)]
+            by_reason = doubt.groupby([key, review_field])["frontage"].sum().reset_index()
+            reason = (
+                by_reason.sort_values("frontage", ascending=False)
+                .drop_duplicates(key)
+                .set_index(key)[review_field]
+            )
+            review[flagged.index] = reason.reindex(flagged.index).values
+        out[f"{stem}_review"] = review
 
     if name_field is not None:
         df[name_field] = df[name_field].fillna(UNNAMED)
@@ -548,8 +588,9 @@ def classify_coastline(
     gpd.GeoDataFrame
         One row per piece of coastline, in ``crs``, each a two-point line drawn in the
         coastline's own direction (land on the left), with columns ``type`` ("ocean",
-        "bay" or "canal") and ``width`` (meters of water straight ahead; infinite
-        where no land was met).
+        "bay" or "canal"), ``width`` (meters of water straight ahead; infinite
+        where no land was met) and ``open_share`` (the share of rays that were open;
+        missing for canals, which are not looked at that far).
     """
     crs = crs or _local_crs(coastline)
     geoms = np.asarray(coastline.geometry.to_crs(crs).values)
@@ -559,7 +600,7 @@ def classify_coastline(
     geoms = shapely.get_parts(geoms)
     geoms = geoms[np.isin(shapely.get_type_id(geoms), [1, 2])]
     if len(geoms) == 0:
-        return gpd.GeoDataFrame({"type": [], "width": []}, geometry=[], crs=crs)
+        return gpd.GeoDataFrame({"type": [], "width": [], "open_share": []}, geometry=[], crs=crs)
 
     a, b, src = _unique_segments(geoms, directed=True, max_length=segment_length)
     pieces = shapely.linestrings(np.stack([a, b], axis=1))
@@ -603,6 +644,7 @@ def classify_coastline(
     # Wide water changes character slowly, and looking far is costly: look from one
     # piece in each run of `_OPEN_RUN` consecutive pieces and let it speak for the run.
     wide = np.flatnonzero(~is_canal)
+    open_share = np.full(n, np.nan)
     if len(wide) > 0:
         new_run = np.r_[True, (src[wide][1:] != src[wide][:-1]) | (np.diff(wide) != 1)]
         run = np.cumsum(new_run) - 1
@@ -613,11 +655,14 @@ def classify_coastline(
         spokes = wide[block_start + block_size // 2]
         reaches = sorted({min(3000.0, ocean_min_fetch), ocean_min_fetch})
         dist = probe(spokes, _FAN, reaches)
-        is_open = np.mean(dist >= ocean_min_fetch, axis=1) >= ocean_share
-        kind[wide[is_open[block_id]]] = OCEAN
+        share = np.mean(dist >= ocean_min_fetch, axis=1)
+        open_share[wide] = share[block_id]
+        kind[wide[(share >= ocean_share)[block_id]]] = OCEAN
         far = np.median(dist[:, _FAN_CENTER], axis=1)[block_id]
         width[wide] = np.where(np.isinf(width[wide]), far, width[wide])
-    return gpd.GeoDataFrame({"type": kind, "width": width}, geometry=pieces, crs=crs)
+    return gpd.GeoDataFrame(
+        {"type": kind, "width": width, "open_share": open_share}, geometry=pieces, crs=crs
+    )
 
 
 RIVER = "river"
@@ -626,6 +671,17 @@ WATERFRONT_TYPES = [OCEAN, BAY, CANAL, RIVER, LAKE]
 
 # What OpenStreetMap's `water=*` tag on a `natural=water` polygon maps to; anything
 # else (lake, pond, reservoir, lagoon, basin, or no tag at all) is a lake.
+# How far either side of a threshold, as a factor, a measurement leaves the type in doubt.
+_REVIEW_BAND = 1.5
+# The same for the share of open rays, which moves in steps of 1/7.
+_REVIEW_SHARE_BAND = 0.15
+
+REVIEW_CANAL_WIDTH = "canal_width"
+REVIEW_OPENNESS = "openness"
+REVIEW_BAY_POLYGON = "bay_polygon"
+REVIEW_SHAPE = "untagged_shape"
+REVIEW_TAG = "tag_vs_shape"
+
 _OSM_WATER_TYPES = {
     "canal": CANAL,
     "ditch": CANAL,
@@ -647,6 +703,7 @@ def build_waterfront_shapes(
     min_area: float = 500.0,
     ocean_ray_length: float = 100.0,
     canal_min_aspect: float = 15.0,
+    canal_min_slenderness: float = 8.0,
     crs: pyproj.CRS | None = None,
 ) -> gpd.GeoDataFrame:
     """Assemble OpenStreetMap water features into typed shapes to measure frontage along.
@@ -658,7 +715,22 @@ def build_waterfront_shapes(
       the water in front of each is: see :func:`classify_coastline`.
     - **Inland water** polygons (``natural=water``) are typed by their ``water`` tag:
       "canal", "river", or else "lake". Many have no ``water`` tag at all, and those
-      are typed by shape: long and thin is a "canal", anything else a "lake".
+      are typed by shape: long and thin is a "canal", anything else a "lake". Two
+      measures of thinness must agree (``canal_min_aspect`` and
+      ``canal_min_slenderness``), neither of which is fooled by a canal that branches.
+
+    Every shape whose type was a close call says so in its ``review`` column:
+
+    - "canal_width": coastline whose water is within a factor of 1.5 of
+      ``canal_max_width``, so canal or bay.
+    - "openness": coastline whose share of open rays is within 0.15 of
+      ``ocean_share``, so ocean or bay.
+    - "bay_polygon": coastline open enough to be ocean, but inside a mapped bay.
+    - "untagged_shape": inland water with no ``water`` tag whose two measures of
+      thinness disagree, or either of which is within a factor of 1.5 of its
+      threshold, so canal or lake.
+    - "tag_vs_shape": inland water tagged as a lake of some kind that is as long and
+      thin as a canal. It stays a lake.
 
     Parameters
     ----------
@@ -683,6 +755,11 @@ def build_waterfront_shapes(
         ``water`` tag must be to be a canal rather than a lake. Length and width are
         those of the rectangle with the polygon's area and perimeter, so a branching
         canal system counts by its total length. Default is 15.
+    canal_min_slenderness : float, optional
+        The second test such a polygon must pass to be a canal: its area divided by the
+        square of its widest point (the diameter of the largest circle that fits inside
+        it) must be at least this. A lake with a ragged shore has a long perimeter
+        but a wide middle, and fails. Default is 8.
     crs : pyproj.CRS or None, optional
         Projected CRS in meters for the result. Default is a local one.
 
@@ -690,8 +767,10 @@ def build_waterfront_shapes(
     -------
     gpd.GeoDataFrame
         Shapes in ``crs`` with columns ``type`` (one of ``WATERFRONT_TYPES``), ``name``
-        (missing where unnamed) and ``ray_length`` (missing except for ocean). Coastline pieces are lines with land on their
-        left, to be measured with ``line_sides="left"``; inland water is polygons.
+        (missing where unnamed), ``ray_length`` (missing except for ocean) and
+        ``review`` (why the type is in doubt; missing where it is not). Coastline
+        pieces are lines with land on their left, to be measured with
+        ``line_sides="left"``; inland water is polygons.
     """
     frames = [f for f in (coastline, water, bays) if f is not None and len(f) > 0]
     if crs is None and frames:
@@ -703,6 +782,11 @@ def build_waterfront_shapes(
             coastline, canal_max_width, ocean_min_fetch, ocean_share, crs=crs
         )
         coast["name"] = None
+        width, share = coast["width"].values, coast["open_share"].values
+        review = np.full(len(coast), None, dtype=object)
+        review[np.abs(share - ocean_share) < _REVIEW_SHARE_BAND] = REVIEW_OPENNESS
+        near_canal = (width >= canal_max_width / _REVIEW_BAND) & (width <= canal_max_width * _REVIEW_BAND)
+        review[near_canal] = REVIEW_CANAL_WIDTH
         bay_polys = _polygons_only(bays, crs)
         if len(coast) > 0 and len(bay_polys) > 0:
             # which bay is the water just off this piece in?
@@ -719,9 +803,12 @@ def build_waterfront_shapes(
             in_bay = np.zeros(len(coast), dtype=bool)
             in_bay[pt_i] = True
             coast["name"] = names
-            coast.loc[in_bay & coast["type"].eq(OCEAN).values, "type"] = BAY
+            overridden = in_bay & coast["type"].eq(OCEAN).values
+            coast.loc[overridden, "type"] = BAY
+            review[overridden] = REVIEW_BAY_POLYGON
+        coast["review"] = review
         coast["ray_length"] = np.where(coast["type"].eq(OCEAN), ocean_ray_length, np.nan)
-        parts.append(coast[["type", "name", "ray_length", "geometry"]])
+        parts.append(coast[["type", "name", "ray_length", "review", "geometry"]])
 
     water_polys = _polygons_only(water, crs)
     if len(water_polys) > 0:
@@ -729,21 +816,36 @@ def build_waterfront_shapes(
         tag = water_polys["water"] if "water" in water_polys.columns else pd.Series(index=water_polys.index, dtype=object)
         kind = tag.map(_OSM_WATER_TYPES).astype(object)
         kind = kind.where(kind.notna(), LAKE)
+        geoms = water_polys.geometry.values
         # the rectangle with this area and perimeter: its sides are the polygon's
         # typical width and its length along that width
-        area, perimeter = water_polys.geometry.area.values, water_polys.geometry.length.values
+        area, perimeter = shapely.area(geoms), shapely.length(geoms)
         width = (perimeter - np.sqrt(np.maximum(perimeter**2 - 16 * area, 0))) / 4
-        elongated = area / np.maximum(width, 1e-9) ** 2 >= canal_min_aspect
-        kind = kind.where(~(tag.isna().values & elongated), CANAL)
+        aspect = area / np.maximum(width, 1e-9) ** 2 / canal_min_aspect
+        widest = 2 * shapely.length(shapely.maximum_inscribed_circle(geoms, tolerance=1.0))
+        slender = area / np.maximum(widest, 1e-9) ** 2 / canal_min_slenderness
+        elongated = (aspect >= 1) & (slender >= 1)
+        untagged = tag.isna().values
+        kind = kind.where(~(untagged & elongated), CANAL)
+
+        def close(ratio: np.ndarray) -> np.ndarray:
+            return (ratio >= 1 / _REVIEW_BAND) & (ratio < _REVIEW_BAND)
+
+        review = np.full(len(water_polys), None, dtype=object)
+        doubtful = close(aspect) | close(slender) | ((aspect >= 1) != (slender >= 1))
+        review[untagged & doubtful] = REVIEW_SHAPE
+        review[~untagged & elongated & kind.eq(LAKE).values] = REVIEW_TAG
         inland = gpd.GeoDataFrame(
-            {"type": kind.values, "name": _names(water_polys).values},
+            {"type": kind.values, "name": _names(water_polys).values, "review": review},
             geometry=water_polys.geometry.values,
             crs=crs,
         )
         parts.append(inland)
 
     if not parts:
-        return gpd.GeoDataFrame({"type": [], "name": [], "ray_length": []}, geometry=[], crs=crs)
+        return gpd.GeoDataFrame(
+            {"type": [], "name": [], "ray_length": [], "review": []}, geometry=[], crs=crs
+        )
     return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
 
 

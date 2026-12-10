@@ -114,7 +114,10 @@ from openavmkit.utilities.census import (
     match_to_census_blockgroups,
     null_jam_values,
 )
-from openavmkit.utilities.openstreetmap import init_service_openstreetmap
+from openavmkit.utilities.openstreetmap import (
+    init_service_openstreetmap,
+    osm_download_with_retries,
+)
 from openavmkit.utilities.frontage import (
     calc_shape_frontage,
     summarize_shape_frontage,
@@ -1990,6 +1993,7 @@ _WATERFRONT_PARAMS = [
     "min_area",
     "ocean_ray_length",
     "canal_min_aspect",
+    "canal_min_slenderness",
 ]
 
 
@@ -2020,8 +2024,8 @@ def enrich_df_frontage(
         Settings dictionary. Decides the unit (feet or meters) of the output.
     config : dict or None, optional
         Options, the same as one entry of ``data.process.enrich.frontage`` in the
-        settings: ``type_field``, ``type_map``, ``name_field``, ``min_frontage``,
-        ``spacing``, ``max_ray_length``, ``max_overlap_frac``, ``close_gaps``,
+        settings: ``type_field``, ``type_map``, ``name_field``, ``review_field``,
+        ``review_share``, ``mixed_share``, ``min_frontage``, ``spacing``, ``max_ray_length``, ``max_overlap_frac``, ``close_gaps``,
         ``line_sides``. Lengths are in meters.
     verbose : bool, optional
         If True, prints progress information. Default is False.
@@ -2038,6 +2042,8 @@ def enrich_df_frontage(
         - ``<stem>_type``: the type the parcel has most frontage on (with ``type_field``)
         - ``<stem>_name``: the name of the shape the parcel has most frontage on (with
           ``name_field``)
+        - ``<stem>_review``: why the parcel's type deserves a second look, or "NONE"
+          (with ``type_field`` or ``review_field``)
     """
     config = config or {}
     stem = get_frontage_stem(feature, config)
@@ -2045,9 +2051,10 @@ def enrich_df_frontage(
     unit = get_short_distance_unit(settings) or "ft"
     type_field = config.get("type_field")
     name_field = config.get("name_field")
+    review_field = config.get("review_field")
     min_frontage = config.get("min_frontage", 3.0)
 
-    for field in (type_field, name_field):
+    for field in (type_field, name_field, review_field):
         if field is not None and field not in shapes.columns:
             raise ValueError(
                 f'Frontage entry "{feature}" names a field "{field}" that its shapes '
@@ -2066,7 +2073,13 @@ def enrich_df_frontage(
         shp[type_field] = slugs.where(slugs.ne(""), "other")
         types = sorted(set(shp[type_field].unique()) | set(config.get("types", [])))
 
-    group_fields = [f for f in (type_field, name_field) if f is not None]
+    group_fields = [f for f in (type_field, name_field, review_field) if f is not None]
+    if review_field is not None:
+        if shp is shapes:
+            shp = shapes.copy()
+        reason = shp[review_field].astype(object)
+        blank = reason.isna() | reason.astype(str).str.strip().isin(["", "False", "0"])
+        shp[review_field] = reason.astype(str).where(~blank, None)
     params = {k: config[k] for k in _FRONTAGE_PARAMS if k in config}
     if verbose:
         print(f"--> Casting rays from {len(shp)} {feature} shapes...")
@@ -2079,6 +2092,9 @@ def enrich_df_frontage(
         type_field=type_field,
         name_field=name_field,
         min_frontage=min_frontage,
+        review_field=review_field,
+        review_share=config.get("review_share", 0.5),
+        mixed_share=config.get("mixed_share", 1 / 3),
     )
     if verbose:
         print(f"    {len(wide)} parcels front on {feature}")
@@ -2086,8 +2102,10 @@ def enrich_df_frontage(
     # every expected column is present even when nothing fronts, so the schema is stable
     col_total = f"{stem}_frontage_{unit}"
     numeric = [col_total] + [f"{stem}_{t}_{unit}" for t in (types or [])]
-    text = [f"{stem}_type"] * (type_field is not None) + [f"{stem}_name"] * (
-        name_field is not None
+    text = (
+        [f"{stem}_type"] * (type_field is not None)
+        + [f"{stem}_name"] * (name_field is not None)
+        + [f"{stem}_review"] * (type_field is not None or review_field is not None)
     )
     for col in numeric:
         if col not in wide.columns:
@@ -2278,6 +2296,7 @@ def _get_frontage_shapes_osm(
         **config,
         "type_field": "type",
         "name_field": "name",
+        "review_field": "review",
         "types": WATERFRONT_TYPES,
         "line_sides": "left",
         "ray_length_field": "ray_length",
@@ -2466,8 +2485,11 @@ def _enrich_df_streets(
 
     ox.settings.use_cache = True
     t.start("load street")
-    G = ox.graph_from_bbox(
-        bbox=(west, south, east, north), network_type="all", custom_filter=custom_filter
+    G = osm_download_with_retries(
+        lambda: ox.graph_from_bbox(
+            bbox=(west, south, east, north), network_type="all", custom_filter=custom_filter
+        ),
+        "streets",
     )
     t.stop("load street")
     log_mem("load street")

@@ -7,15 +7,88 @@ caching to avoid re-downloading on subsequent runs. Used by the distance
 enrichment (``data.process.enrich.distances``) and the streets enrichment
 (``data.process.enrich.streets``) when ``osm: true`` is configured for a
 feature.
+
+OpenStreetMap's public query servers are often briefly overloaded, so every download
+goes through :func:`osm_download_with_retries`, which waits and tries again.
 """
-from typing import Dict, Tuple
+import time
+from collections.abc import Callable
+from typing import Dict, Tuple, TypeVar
 import geopandas as gpd
 import numpy as np
+import requests
 from shapely.geometry import box
 import osmnx as ox
+from osmnx._errors import InsufficientResponseError, ResponseStatusCodeError
 
 from openavmkit.utilities.cache import check_cache, read_cache, write_cache
 from openavmkit.utilities.data import clean_series
+
+
+T = TypeVar("T")
+
+OSM_DOWNLOAD_ATTEMPTS = 5
+OSM_DOWNLOAD_FIRST_WAIT = 15.0
+
+# How osmnx words "the server answered, and there is nothing there".
+_NOTHING_THERE = ("No matching features", "No data elements")
+
+
+def _is_worth_retrying(error: Exception) -> bool:
+    """Whether a failed OpenStreetMap download may succeed if simply tried again."""
+    if isinstance(error, InsufficientResponseError):
+        # osmnx raises this both for an empty answer, which is final, and for a server
+        # that answers "200 OK" with an error page instead of data, which is not
+        return not str(error).startswith(_NOTHING_THERE)
+    return isinstance(
+        error, (ResponseStatusCodeError, requests.exceptions.RequestException, ConnectionError, TimeoutError)
+    )
+
+
+def osm_download_with_retries(
+    download: Callable[[], T],
+    what: str = "data",
+    attempts: int = OSM_DOWNLOAD_ATTEMPTS,
+    first_wait: float = OSM_DOWNLOAD_FIRST_WAIT,
+) -> T:
+    """Run an OpenStreetMap download, waiting and trying again if the server is busy.
+
+    Only failures that are the server's doing are retried: an error status (such as
+    "502 Bad Gateway" or "504 Gateway Timeout" from an overloaded server), an answer
+    that is not data, or a dropped connection. An answer that there is nothing to
+    download, or any other error, is raised at once.
+
+    Parameters
+    ----------
+    download : Callable
+        Function taking no arguments that performs the download and returns its result.
+    what : str, optional
+        What is being downloaded, for the messages printed between attempts.
+    attempts : int, optional
+        How many times to try in all. Default is 5.
+    first_wait : float, optional
+        Seconds to wait after the first failure. Each later wait is twice the one
+        before: 15, 30, 60 and 120 seconds by default.
+
+    Returns
+    -------
+    T
+        Whatever ``download`` returns.
+    """
+    wait = first_wait
+    for attempt in range(1, attempts + 1):
+        try:
+            return download()
+        except Exception as e:
+            if attempt == attempts or not _is_worth_retrying(e):
+                raise
+            reason = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+            print(
+                f"OpenStreetMap download of {what} failed (attempt {attempt} of {attempts}): "
+                f"{reason}. Trying again in {wait:.0f}s..."
+            )
+            time.sleep(wait)
+            wait *= 2
 
 
 class OpenStreetMapService:
@@ -155,7 +228,9 @@ class OpenStreetMapService:
                 # Get from OSM
                 print(f"Getting {thing} from OSM...")
                 tags = self._get_tags(thing, settings)
-                osm_features = ox.features.features_from_polygon(polygon, tags=tags)
+                osm_features = osm_download_with_retries(
+                    lambda: ox.features.features_from_polygon(polygon, tags=tags), thing
+                )
 
                 if osm_features.empty:
                     return gpd.GeoDataFrame()

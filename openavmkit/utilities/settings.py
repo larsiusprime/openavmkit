@@ -676,7 +676,7 @@ def get_frontage_fields(s: dict, df: pd.DataFrame = None) -> dict:
                 and c not in numeric
             ]
         out["numeric"] += numeric
-        out["categorical"] += [f"{stem}_type", f"{stem}_name"]
+        out["categorical"] += [f"{stem}_type", f"{stem}_name", f"{stem}_review"]
         out["boolean"].append(get_frontage_flag(feature, config))
     if df is not None:
         out = {k: [f for f in v if f in df.columns] for k, v in out.items()}

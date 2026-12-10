@@ -191,6 +191,7 @@ from openavmkit.utilities.settings import (
     get_fields_categorical,
     get_fields_land,
     get_fields_numeric,
+    get_frontage_fields,
 )
 
 FT = 3.28084
@@ -426,7 +427,7 @@ def _osm_water():
 def test_waterfront_shapes_combine_coastline_inland_water_and_bay_names():
     bays = _gdf([_box(-500, 11_500, 6_500, 15_500), _box(-5_000, 24_000, 100, 28_000)], name=["big_bay", "open_bight"])
     shapes = build_waterfront_shapes(_gdf([_coast()]), _osm_water(), bays)
-    assert list(shapes.columns) == ["type", "name", "ray_length", "geometry"]
+    assert list(shapes.columns) == ["type", "name", "ray_length", "review", "geometry"]
 
     polys = shapes[shapes.geom_type == "Polygon"]
     assert sorted(polys["type"]) == ["canal", "lake"]  # the 100 m2 pond is too small
@@ -561,3 +562,128 @@ def test_untagged_inland_water_is_typed_by_shape():
     assert list(build_waterfront_shapes(None, water.drop(columns="water"))["type"]) == [
         "canal", "lake", "canal", "lake",
     ]
+
+
+def test_branching_canals_are_thin_and_ragged_lakes_are_not():
+    # a comb: a 1 km spine with ten 200 m fingers, all 20 m wide
+    comb = _box(0, 0, 1_000, 20).union(
+        gpd.GeoSeries([_box(100 * i, 20, 100 * i + 20, 220) for i in range(10)]).union_all()
+    )
+    # a 300 m lake whose shore zigzags enough to give it the perimeter of a canal
+    teeth = [_box(10 * i, 300, 10 * i + 5, 500) for i in range(30)]
+    ragged = _box(0, 0, 300, 300).union(gpd.GeoSeries(teeth).union_all())
+    from shapely.affinity import translate
+
+    water = _gdf([comb, translate(ragged, yoff=5_000)], water=[None, None])
+    shapes = build_waterfront_shapes(None, water)
+    assert list(shapes["type"]) == ["canal", "lake"]
+    # the perimeter alone would have called the ragged lake a canal: worth a look
+    assert shapes["review"].iloc[0] is None
+    assert shapes["review"].iloc[1] == "untagged_shape"
+    assert build_waterfront_shapes(None, water, canal_min_slenderness=0.1)["type"].iloc[1] == "canal"
+
+
+def test_close_calls_are_marked_for_review():
+    water = _gdf(
+        [
+            _box(0, 0, 2_000, 30),  # 67 times longer than wide: plainly a canal
+            _box(0, 1_000, 600, 1_030),  # 20 times: just over the line
+            _box(0, 2_000, 300, 2_200),  # plainly a lake
+            _box(0, 3_000, 2_000, 3_030),  # tagged a reservoir, shaped like a canal
+        ],
+        water=[None, None, None, "reservoir"],
+    )
+    shapes = build_waterfront_shapes(None, water)
+    assert list(shapes["type"]) == ["canal", "canal", "lake", "lake"]
+    assert list(shapes["review"]) == [None, "untagged_shape", None, "tag_vs_shape"]
+
+    # an inlet 120 m wide is a bay, but close to the 100 m that would make it a canal
+    coast = _line((0, 30_000), (0, 22_000), (2_000, 22_000), (2_000, 21_880), (0, 21_880), (0, 0))
+    pieces = build_waterfront_shapes(_gdf([coast]))
+    bank = pieces.loc[pieces.distance(_box(1_000, 22_000, 1_001, 22_001)).idxmin()]
+    assert (bank["type"], bank["review"]) == ("bay", "canal_width")
+    open_coast = pieces.loc[pieces.distance(_box(0, 5_000, 1, 5_001)).idxmin()]
+    assert (open_coast["type"], open_coast["review"]) == ("ocean", None)
+
+
+def test_parcels_on_doubtful_or_mixed_shapes_are_marked_for_review():
+    shapes = _gdf(
+        [_box(0, 0, 100, 20), _box(200, 0, 300, 20), _box(400, 0, 500, 20), _box(500, 0, 600, 20)],
+        kind=["canal", "canal", "canal", "lake"],
+        doubt=[None, "check_me", None, None],
+    )
+    parcels = _parcels(
+        {
+            "sure": _box(0, 20, 100, 50),
+            "doubtful": _box(200, 20, 300, 50),
+            "mixed": _box(450, 20, 550, 50),
+            "mostly_one": _box(410, -30, 520, 0),
+            "dry": _box(0, 500, 100, 600),
+        }
+    )
+    s = {"locality": {"units": "metric"}}
+    config = {"type_field": "kind", "review_field": "doubt"}
+    out = enrich_df_frontage(parcels, shapes, "water", s, config).set_index("key")
+    assert out["water_review"].to_dict() == {
+        "sure": "NONE",
+        "doubtful": "check_me",
+        "mixed": "mixed_types",
+        "mostly_one": "NONE",
+        "dry": "NONE",
+    }
+    assert "water_review" in get_frontage_fields(
+        {"data": {"process": {"enrich": {"frontage": {"water": config}}}}}, out
+    )["categorical"]
+    # without a review field, mixed types are still reported
+    out = enrich_df_frontage(parcels, shapes, "water", s, {"type_field": "kind"}).set_index("key")
+    assert out["water_review"].to_dict()["mixed"] == "mixed_types"
+    assert out["water_review"].to_dict()["doubtful"] == "NONE"
+
+
+def test_osm_downloads_are_retried_only_when_the_server_is_at_fault(monkeypatch):
+    import requests
+    from osmnx._errors import InsufficientResponseError, ResponseStatusCodeError
+
+    from openavmkit.utilities import openstreetmap as osm
+
+    waits = []
+    monkeypatch.setattr(osm.time, "sleep", waits.append)
+
+    failures = [
+        ResponseStatusCodeError("'overpass-api.de' responded: 502 Bad Gateway"),
+        InsufficientResponseError("'overpass.example' responded: 200 OK <html>error</html>"),
+        requests.exceptions.ConnectionError("reset"),
+    ]
+
+    def flaky():
+        if failures:
+            raise failures.pop(0)
+        return "data"
+
+    assert osm.osm_download_with_retries(flaky, "water") == "data"
+    assert waits == [15, 30, 60]
+
+    def empty():
+        waits.append("called")
+        raise InsufficientResponseError("No matching features. Check query location, tags, and log.")
+
+    waits.clear()
+    with pytest.raises(InsufficientResponseError):
+        osm.osm_download_with_retries(empty)
+    assert waits == ["called"]  # nothing there is an answer, not a failure
+
+    def down():
+        raise ResponseStatusCodeError("504 Gateway Timeout")
+
+    waits.clear()
+    with pytest.raises(ResponseStatusCodeError):
+        osm.osm_download_with_retries(down, attempts=3, first_wait=1)
+    assert waits == [1, 2]
+
+    def bug():
+        raise KeyError("not the server's fault")
+
+    waits.clear()
+    with pytest.raises(KeyError):
+        osm.osm_download_with_retries(bug)
+    assert waits == []
