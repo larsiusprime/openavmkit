@@ -260,35 +260,7 @@
 .oakbox__split .sheet__title{font-size:1.35rem;}
 .oakbox__split .ticks{gap:.55rem;}
 .oakbox__shot{display:block;align-self:center;}
-.oakbox__shot img,.tour__shot img{display:block;width:100%;height:auto;border-radius:5px;border:1px solid #4a2e15;box-shadow:0 2px 6px rgba(0,0,0,0.35);background:#e8e8e8;}
-
-/* The walk-through (the OAK box page): the steps are a list on the folder, beside the screenshot they describe. */
-.tour{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:1.1rem;align-items:start;}
-.tour__steps{list-style:none;display:flex;flex-direction:column;gap:.35rem;counter-reset:step;}
-.tour__step{counter-increment:step;display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:4px;padding:.6rem .8rem .6rem 2.7rem;position:relative;}
-.tour__step::before{content:counter(step);position:absolute;left:.75rem;top:.65rem;width:1.4rem;height:1.4rem;border-radius:3px;display:grid;place-items:center;font-size:.8rem;font-weight:600;background:var(--manila-back);border:1px solid var(--manila-edge);color:var(--manila-ink);}
-.tour__step:hover{background:rgba(255,255,255,0.5);}
-.tour__step[aria-selected='true']{background:#fff;border-color:var(--paper-edge);box-shadow:0 1px 1px rgba(70,55,20,0.16),0 3px 8px rgba(70,55,20,0.12);}
-.tour__step[aria-selected='true']::before{content:"\2713";color:#fff;background:#3f9a57;border-color:#1b6a32;}
-.tour__step strong{display:block;font-weight:600;}
-.tour__step span{display:block;font-size:.9rem;color:var(--oak-muted);margin-top:.1rem;}
-.tour__step:focus-visible{outline:2px solid #1f6fe0;outline-offset:1px;}
-.tour__shots{min-width:0;}
-.tour__shot{margin:0;}
-/* Without script every screenshot shows, one under another; with it, only the chosen one. */
-.tour--live .tour__shot{display:none;}
-.tour--live .tour__shot.is-shown{display:block;}
-.tour__shot + .tour__shot{margin-top:1.5rem;}
-.tour--live .tour__shot + .tour__shot{margin-top:0;}
-.tour__shot figcaption{font-size:.9rem;color:var(--manila-ink);margin-top:.6rem;text-align:center;}
-
-/* The OAK box page's top: its sheet of paper. */
-.oakbox__intro{max-width:860px;margin:0 auto 1.5rem;}
-.oakbox__intro .sheet{align-items:center;text-align:center;padding:1.8rem 2rem;gap:.9rem;}
-.oakbox__intro h1{font-size:2.6rem;font-weight:600;line-height:1.1;}
-.oakbox__intro .sheet > p{font-size:1.1rem;max-width:640px;}
-.oakbox__intro .door__actions{justify-content:center;}
-.oakbox__intro .oak-button{padding:.6rem 1.3rem;font-size:1.05rem;}
+.carousel__slide img{display:block;width:100%;height:auto;border-radius:5px;border:1px solid #4a2e15;box-shadow:0 2px 6px rgba(0,0,0,0.35);background:#e8e8e8;}
 
 /* --- A heading that introduces a run of sections --- */
 .section-intro{max-width:760px;margin:0 auto;padding:4.5rem 1rem 0;text-align:center;}
@@ -304,9 +276,6 @@
 @media (max-width:900px){
   .doors{grid-template-columns:1fr;}
   .oakbox__split{grid-template-columns:1fr;}
-  .tour{grid-template-columns:1fr;}
-  .tour__steps{flex-direction:row;overflow-x:auto;padding-bottom:.25rem;scroll-snap-type:x proximity;}
-  .tour__steps li{flex:0 0 78%;scroll-snap-align:start;}
   .hero--plain .hero-title__name{font-size:2.4rem;}
   .hero--plain .hero-title__tag{font-size:1.15rem;}
   .term{font-size:.82rem;}
@@ -353,7 +322,24 @@
 .door__actions--pair{flex-wrap:nowrap;}
 .door__actions--pair .oak-button{flex:1 1 0;text-align:center;padding:.6rem 1rem;font-size:1.05rem;}
 
-/* The OAK box page's title card: an oak box with its name on the brass, and a sheet of paper inset on the oak. */
-.oakbox__intro.oak-box{--door-inset:18px;max-width:820px;margin:0 auto 2rem;}
-.oakbox__intro .oak-box__plate{height:54px;font-size:1.5rem;line-height:1.2;}
-.oakbox__intro.oak-box > .sheet{padding:1.6rem 2rem;}
+
+/* The screenshot carousel: a strip that scrolls sideways one screenshot at a time (assets/carousel.js adds the
+   arrows and dots). Each is captioned, on a slip of paper, so it reads as a picture of the app, not part of the page. */
+.carousel{min-width:0;}
+.carousel__track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:5px;}
+.carousel__track::-webkit-scrollbar{display:none;}
+.carousel__track:focus-visible{outline:2px solid #f5e7b4;outline-offset:3px;}
+.carousel__slide{flex:0 0 100%;min-width:0;margin:0;scroll-snap-align:start;display:flex;flex-direction:column;}
+.carousel__slide img{box-shadow:none;}
+.carousel__slide figcaption{flex:1 1 auto;margin-top:.6rem;padding:.6rem .9rem;font-size:.95rem;line-height:1.45;color:#1c1e20;background:#fff;border:1px solid #d8d2c0;border-radius:3px;}
+.carousel__nav{display:flex;align-items:center;justify-content:center;gap:.9rem;margin-top:.8rem;}
+.carousel__nav[hidden]{display:none;}
+.carousel__nav .oak-button{padding:.15rem .8rem;font-size:1.3rem;line-height:1.3;cursor:pointer;}
+.carousel__dots{display:flex;gap:.45rem;}
+.carousel__dot{width:.7rem;height:.7rem;padding:0;border-radius:50%;border:1px solid #6a5220;background:rgba(245,231,180,0.25);cursor:pointer;}
+.carousel__dot[aria-current]{background:linear-gradient(to bottom,#f5e7b4,#d6b86e);}
+
+/* The install page's top. */
+.section-intro h1{font-size:2.5rem;line-height:1.15;margin-bottom:.75rem;}
+.section-intro__actions{margin-top:1.5rem;}
+.section-intro .section-intro__meta{font-size:.9rem;margin-top:.75rem;}

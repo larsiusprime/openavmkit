@@ -3,7 +3,7 @@
 <head>
   <meta charset='UTF-8'>
   <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-  <title>OAK box — OpenAVMKit as a Desktop App for Assessors</title>
+  <title>Install OAK box — OpenAVMKit as a Desktop App</title>
   <meta name='description' content='OAK box is OpenAVMKit in a desktop app: bring in a county&#39;s parcel and sales files, check the sales and the roll, build models and value every parcel, with no Python needed. Free and open source, for Windows.'>
   <link rel='canonical' href='https://www.openavmkit.com/oakbox/'>
   <link rel='icon' href='/images/favicon.ico'>
@@ -79,55 +79,15 @@
     </div>
   </header>
 
-  <section class='oakbox oakbox--page'>
-    <div class='oakbox__inner'>
-      <div class='folder folder--wide'>
-        <div class='folder__tabs'><h1 class='folder__tab is-open'>OAK box, step by step</h1></div>
-        <div class='folder__panel'>
-    <div class='tour' data-tour>
-      <ol class='tour__steps' role='tablist' aria-label='What OAK box does, step by step'>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-data' aria-controls='tour-shot-data' aria-selected='true'><strong>Bring your data in</strong><span>A wizard reads your parcel, sales and building files and asks what each column means.</span></button></li>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-groups' aria-controls='tour-shot-groups' aria-selected='false'><strong>Sort parcels into model groups</strong><span>Write plain rules for which parcels are valued together, and see them on the map.</span></button></li>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-sales' aria-controls='tour-shot-sales' aria-selected='false'><strong>Check the sales</strong><span>See which sales are fit to learn from, which were set aside, and why.</span></button></li>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-evaluate' aria-controls='tour-shot-evaluate' aria-selected='false'><strong>Check the roll's values</strong><span>A ratio study of the values already on your roll, judged against the standard.</span></button></li>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-models' aria-controls='tour-shot-models' aria-selected='false'><strong>Build models and value every parcel</strong><span>Try several models side by side, keep the best, and value the whole county.</span></button></li>
-        <li><button class='tour__step' type='button' role='tab' id='tour-tab-report' aria-controls='tour-shot-report' aria-selected='false'><strong>Report</strong><span>A plain-language summary a board member can read, ready to print or save as PDF.</span></button></li>
-      </ol>
-      <div class='tour__shots'>
-        <figure class='tour__shot is-shown' id='tour-shot-data' role='tabpanel' aria-labelledby='tour-tab-data'>
-          <img src='../images/oakbox/data.webp' alt='OAK box screenshot. The Data wizard asking how building quality is recorded, and showing that each grade up sold for more.' width='1800' height='1125' decoding='async'>
-          <figcaption>The Data wizard asking how building quality is recorded, and showing that each grade up sold for more.</figcaption>
-        </figure>
-        <figure class='tour__shot' id='tour-shot-groups' role='tabpanel' aria-labelledby='tour-tab-groups'>
-          <img src='../images/oakbox/groups.webp' alt='OAK box screenshot. Model groups built from rules, with every parcel coloured by its group.' width='1800' height='1125' loading='lazy' decoding='async'>
-          <figcaption>Model groups built from rules, with every parcel coloured by its group.</figcaption>
-        </figure>
-        <figure class='tour__shot' id='tour-shot-sales' role='tabpanel' aria-labelledby='tour-tab-sales'>
-          <img src='../images/oakbox/sales.webp' alt='OAK box screenshot. The sales funnel: 1,556 sales for modeling and 209 set aside to look at, each with its reason.' width='1800' height='1125' loading='lazy' decoding='async'>
-          <figcaption>The sales funnel: 1,556 sales for modeling and 209 set aside to look at, each with its reason.</figcaption>
-        </figure>
-        <figure class='tour__shot' id='tour-shot-evaluate' role='tabpanel' aria-labelledby='tour-tab-evaluate'>
-          <img src='../images/oakbox/evaluate.webp' alt='OAK box screenshot. Ratios across price quartiles for single-family homes, against the standard's range.' width='1800' height='1125' loading='lazy' decoding='async'>
-          <figcaption>Ratios across price quartiles for single-family homes, against the standard's range.</figcaption>
-        </figure>
-        <figure class='tour__shot' id='tour-shot-models' role='tabpanel' aria-labelledby='tour-tab-models'>
-          <img src='../images/oakbox/models.webp' alt='OAK box screenshot. Model values beside the roll's on the same sales, and every parcel mapped by value per square foot.' width='1800' height='1125' loading='lazy' decoding='async'>
-          <figcaption>Model values beside the roll's on the same sales, and every parcel mapped by value per square foot.</figcaption>
-        </figure>
-        <figure class='tour__shot' id='tour-shot-report' role='tabpanel' aria-labelledby='tour-tab-report'>
-          <img src='../images/oakbox/report.webp' alt='OAK box screenshot. The report: what was valued and how the values compare with sale prices, in plain words.' width='1800' height='1125' loading='lazy' decoding='async'>
-          <figcaption>The report: what was valued and how the values compare with sale prices, in plain words.</figcaption>
-        </figure>
-      </div>
-    </div>
-        </div>
-      </div>
-    </div>
-  </section>
+  <div class='section-intro'>
+    <h1>Install OAK box</h1>
+    <p>OpenAVMKit as a desktop app, for Windows 10 and 11. No Python or notebooks needed.</p>
+    <p class='section-intro__actions'><a href='https://github.com/larsiusprime/oakbox/releases' class='btn-primary' data-oakbox-download>Download for Windows</a></p>
+    <p class='section-intro__meta'><span data-oakbox-version>Early preview</span> &middot; free and open source</p>
+  </div>
 
   <section id='install' class='section'>
     <div class='section-content' style='flex:1 1 100%;'>
-      <h2 style='text-align:center;'>Install it</h2>
       <div class='features-grid'>
         <div class='feature-card feature-card--step'>
           <h3>1. Download</h3>
@@ -240,7 +200,6 @@
   </footer>
 
   <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
-  <script src='../assets/tour.js' defer></script>
   <script src='../assets/oakbox-release.js' defer></script>
 </body>
 </html>
