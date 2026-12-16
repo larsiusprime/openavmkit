@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>OAK box — OpenAVMKit as a Desktop App for Assessors</title>
+  <meta name='description' content='OAK box is OpenAVMKit in a desktop app: bring in a county&#39;s parcel and sales files, check the sales and the roll, build models and value every parcel, with no Python needed. Free and open source, for Windows.'>
+  <link rel='canonical' href='https://www.openavmkit.com/oakbox/'>
+  <link rel='icon' href='/images/favicon.ico'>
+  <meta property='og:type' content='website'>
+  <meta property='og:site_name' content='OpenAVMKit'>
+  <meta property='og:url' content='https://www.openavmkit.com/oakbox/'>
+  <meta property='og:title' content='OAK box — OpenAVMKit as a Desktop App for Assessors'>
+  <meta property='og:description' content='Bring in your parcel and sales files and work through a valuation step by step. No Python needed.'>
+  <meta property='og:image' content='https://www.openavmkit.com/images/oakbox/models.webp'>
+  <link rel='preconnect' href='https://fonts.gstatic.com'>
+  <link href='https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=Inter:wght@400;600;700&display=swap' rel='stylesheet'>
+  <link rel='stylesheet' href='../assets/site.css'>
+</head>
+<body>
+  <header>
+    <div class='nav-container'>
+      <a href="/" class="brand" aria-label="OpenAVMKit home">
+        <svg class="brand__icon" viewBox="0 0 512 512" aria-hidden="true">
+					<defs>
+					<g id="Layer0_0_MEMBER_0_FILL">
+					<path stroke="none" d="
+					M 84.8 48.4
+					L 100 48.4 51.6 0.65
+					Q 50.95 0 50 0 49.05 0 48.4 0.65
+					L 0 48.4 5.75 48.4
+					Q 6.05 48.4 6.4 48.4
+					L 15.2 48.4 15.2 92.45
+					Q 15.2 93.4 15.9 94.1 16.6 94.75 17.55 94.75
+					L 82.45 94.75
+					Q 83.4 94.75 84.1 94.1 84.8 93.4 84.8 92.45
+					L 84.8 48.4
+					M 88.7 43.75
+					L 82.45 43.75
+					Q 81.5 43.75 80.85 44.45 80.15 45.1 80.15 46.05
+					L 80.15 90.1 19.85 90.1 19.85 46.05
+					Q 19.85 45.1 19.2 44.45 18.5 43.75 17.55 43.75
+					L 11.3 43.75 50 5.55 88.7 43.75
+					M 53.6 62.55
+					L 44.05 62.55 44.05 83.7 53.6 83.7 53.6 62.55
+					M 70.65 57.75
+					L 61.2 57.75 61.2 83.65 70.65 83.65 70.65 57.75
+					M 36.75 68.15
+					L 27.4 68.15 27.4 83.7 36.75 83.7 36.75 68.15
+					M 57.1 32.65
+					Q 57 32.65 56.9 32.7
+					L 54.85 32.8 59.85 38.45
+					Q 57.95 40.15 56.1 41.9 55.55 42.4 54.95 42.95 54.85 43.05 54.75 43.15 50.65 47.1 48.6 49 48.25 48.6 47.9 48.25
+					L 42.15 42.75
+					Q 41.6 42.25 41.4 42.2 40.5 42 39.7 42.6 38.35 43.65 37.05 44.9 35.2 46.6 33.4 48.4
+					L 33.5 48.4
+					Q 32.75 49.1 32.05 49.75 31.5 50.25 30.95 50.75 29.65 51.85 28.5 53
+					L 26.75 54.9
+					Q 26.1 56.3 27.4 57.5 28.75 58.65 29.65 58.4 30.6 58.05 31.25 57.45 31.85 56.8 31.95 56.75 33.4 55.3 34.9 53.9 35.45 53.4 36.05 52.9 38.2 50.85 40.3 48.8 40.4 48.75 40.45 48.7
+					L 48.2 55.85
+					Q 48.5 56.05 48.85 56.15 49.2 56.2 49.6 56.2 50.45 56.05 51.05 55.55 51.15 55.45 51.25 55.35 52.45 54.15 53.65 53.1 55.2 51.7 58.75 48.35 59.4 47.7 60.1 47.1 62.05 45.3 64.05 43.6 64.1 43.5 64.2 43.45
+					L 69.35 49.3 71.85 32 57.1 32.65 Z"/>
+					</g>
+					</defs>
+					<g transform="matrix( 1, 0, 0, 1, 0,2.65) ">
+					<use xlink:href="#Layer0_0_MEMBER_0_FILL"/>
+					</g>
+        </svg>
+        <span class="brand__name">OpenAVMKit</span>
+      </a>
+      <nav>
+        <ul>
+          <li><a href='/'>Home</a></li>
+          <li><a href='/docs/'>Docs</a></li>
+          <li><a href='https://discord.gg/4fCkSCPPJD'>Discord</a></li>
+          <li><a href='https://www.github.com/larsiusprime/openavmkit'>Source</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <section class='oakbox oakbox--page'>
+    <div class='oakbox__lid'><span class='plate'>OAK box</span></div>
+    <div class='oakbox__inner'>
+      <div class='oakbox__intro'>
+        <div class='sheet'>
+          <h1>OpenAVMKit in a box</h1>
+          <p>OAK box is a desktop app for assessors. It takes a county's parcel and sales files through OpenAVMKit one step at a time, and explains each result in plain words. No Python or notebooks needed.</p>
+          <div class='door__actions'>
+            <a href='https://github.com/larsiusprime/oakbox/releases' class='oak-button oak-button--primary' data-oakbox-download>Download for Windows</a>
+            <a href='#install' class='oak-button'>How to install</a>
+          </div>
+          <p class='sheet__meta'><span data-oakbox-version>Early preview</span> &middot; Windows 10 and 11, 64-bit &middot; free and open source</p>
+        </div>
+      </div>
+      <div class='folder folder--wide'>
+        <div class='folder__tabs'><h2 class='folder__tab is-open'>What it does, step by step</h2></div>
+        <div class='folder__panel'>
+    <div class='tour' data-tour>
+      <ol class='tour__steps' role='tablist' aria-label='What OAK box does, step by step'>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-data' aria-controls='tour-shot-data' aria-selected='true'><strong>Bring your data in</strong><span>A wizard reads your parcel, sales and building files and asks what each column means.</span></button></li>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-groups' aria-controls='tour-shot-groups' aria-selected='false'><strong>Sort parcels into model groups</strong><span>Write plain rules for which parcels are valued together, and see them on the map.</span></button></li>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-sales' aria-controls='tour-shot-sales' aria-selected='false'><strong>Check the sales</strong><span>See which sales are fit to learn from, which were set aside, and why.</span></button></li>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-evaluate' aria-controls='tour-shot-evaluate' aria-selected='false'><strong>Check the roll's values</strong><span>A ratio study of the values already on your roll, judged against the standard.</span></button></li>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-models' aria-controls='tour-shot-models' aria-selected='false'><strong>Build models and value every parcel</strong><span>Try several models side by side, keep the best, and value the whole county.</span></button></li>
+        <li><button class='tour__step' type='button' role='tab' id='tour-tab-report' aria-controls='tour-shot-report' aria-selected='false'><strong>Report</strong><span>A plain-language summary a board member can read, ready to print or save as PDF.</span></button></li>
+      </ol>
+      <div class='tour__shots'>
+        <figure class='tour__shot is-shown' id='tour-shot-data' role='tabpanel' aria-labelledby='tour-tab-data'>
+          <img src='../images/oakbox/data.webp' alt='OAK box screenshot. The Data wizard asking how building quality is recorded, and showing that each grade up sold for more.' width='1800' height='1125' decoding='async'>
+          <figcaption>The Data wizard asking how building quality is recorded, and showing that each grade up sold for more.</figcaption>
+        </figure>
+        <figure class='tour__shot' id='tour-shot-groups' role='tabpanel' aria-labelledby='tour-tab-groups'>
+          <img src='../images/oakbox/groups.webp' alt='OAK box screenshot. Model groups built from rules, with every parcel coloured by its group.' width='1800' height='1125' loading='lazy' decoding='async'>
+          <figcaption>Model groups built from rules, with every parcel coloured by its group.</figcaption>
+        </figure>
+        <figure class='tour__shot' id='tour-shot-sales' role='tabpanel' aria-labelledby='tour-tab-sales'>
+          <img src='../images/oakbox/sales.webp' alt='OAK box screenshot. The sales funnel: 1,556 sales for modeling and 209 set aside to look at, each with its reason.' width='1800' height='1125' loading='lazy' decoding='async'>
+          <figcaption>The sales funnel: 1,556 sales for modeling and 209 set aside to look at, each with its reason.</figcaption>
+        </figure>
+        <figure class='tour__shot' id='tour-shot-evaluate' role='tabpanel' aria-labelledby='tour-tab-evaluate'>
+          <img src='../images/oakbox/evaluate.webp' alt='OAK box screenshot. Ratios across price quartiles for single-family homes, against the standard's range.' width='1800' height='1125' loading='lazy' decoding='async'>
+          <figcaption>Ratios across price quartiles for single-family homes, against the standard's range.</figcaption>
+        </figure>
+        <figure class='tour__shot' id='tour-shot-models' role='tabpanel' aria-labelledby='tour-tab-models'>
+          <img src='../images/oakbox/models.webp' alt='OAK box screenshot. Model values beside the roll's on the same sales, and every parcel mapped by value per square foot.' width='1800' height='1125' loading='lazy' decoding='async'>
+          <figcaption>Model values beside the roll's on the same sales, and every parcel mapped by value per square foot.</figcaption>
+        </figure>
+        <figure class='tour__shot' id='tour-shot-report' role='tabpanel' aria-labelledby='tour-tab-report'>
+          <img src='../images/oakbox/report.webp' alt='OAK box screenshot. The report: what was valued and how the values compare with sale prices, in plain words.' width='1800' height='1125' loading='lazy' decoding='async'>
+          <figcaption>The report: what was valued and how the values compare with sale prices, in plain words.</figcaption>
+        </figure>
+      </div>
+    </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id='install' class='section'>
+    <div class='section-content' style='flex:1 1 100%;'>
+      <h2 style='text-align:center;'>Install it</h2>
+      <div class='features-grid'>
+        <div class='feature-card feature-card--step'>
+          <h3>1. Download</h3>
+          <p>Get <a class='text-link' href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-installer>the installer</a> from the latest release. No installer allowed? The <a class='text-link' href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-portable>portable zip</a> is the same app: unzip it to a short path such as <code>C:\oak</code>.</p>
+        </div>
+        <div class='feature-card feature-card--step'>
+          <h3>2. Run it</h3>
+          <p>It installs for you alone, with no admin rights. This preview isn't signed yet: if Windows says "Windows protected your PC", choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        </div>
+        <div class='feature-card feature-card--step'>
+          <h3>3. Start a project</h3>
+          <p>Open OAK box and click <strong>New project</strong>. To try it first, use the <a class='text-link' href='https://github.com/larsiusprime/oakbox/tree/main/sample'>sample county</a>: 9,400 parcels around downtown Greensboro, NC.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class='section'>
+    <div class='section-content' style='flex:1 1 100%;'>
+      <h2 style='text-align:center;'>Good to know</h2>
+      <div class='features-grid'>
+        <div class='feature-card'>
+          <h3>Your files stay on your PC</h3>
+          <p>Parcel and sales data are read where they are, and nothing is uploaded. Your projects, in <code>Documents\OAK box</code>, are never touched by installing, updating or uninstalling.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Every decision shown</h3>
+          <p>Each step says what it kept, what it dropped and why, before you move on.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Model engines</h3>
+          <p>LightGBM and the linear models come with it. XGBoost and CatBoost are optional downloads of about 100 MB each: tick them in the installer, or add them later under <strong>Help &rsaquo; Model engines</strong>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Linux, or from source</h3>
+          <p>Linux runs from a portable bundle, and both platforms run from a checkout. See <a class='text-link' href='https://github.com/larsiusprime/oakbox/blob/main/docs/RUNNING.md'>Running OAK box</a>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>An early preview</h3>
+          <p>It's young, and your reports shape it. Tell us what broke or confused you on <a class='text-link' href='https://discord.gg/4fCkSCPPJD'>Discord</a> or the <a class='text-link' href='https://github.com/larsiusprime/oakbox/issues'>issue tracker</a>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Free and open</h3>
+          <p>OAK box is MIT licensed. Every model and study is <a class='text-link' href='/'>OpenAVMKit's own</a>, which is dual-licensed: AGPLv3, or commercial if you need it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class='cta'>
+    <h2>Try it on your county</h2>
+    <p>Download OAK box, or ask a question first.</p>
+    <div class='hero-actions'>
+      <a href='https://github.com/larsiusprime/oakbox/releases' class='btn-primary' data-oakbox-download>Download OAK box</a>
+      <a href='https://discord.gg/4fCkSCPPJD' class='btn-ghost'>Join the Discord</a>
+    </div>
+  </section>
+
+  <footer>
+    <div class='footer-container'>
+      <div class='footer-column'>
+        <h4>Documentation</h4>
+        <ul>
+          <li><a href='/docs/'>Docs home</a></li>
+          <li><a href='/docs/getting_started/'>Getting started</a></li>
+          <li><a href='/docs/tutorial/'>Tutorial</a></li>
+          <li><a href='/api/'>API reference</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>OAK box</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-release>Download</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/tree/main/sample'>Sample data</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox'>Source on GitHub</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/issues'>Issue tracker</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>Project</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/openavmkit'>Source on GitHub</a></li>
+          <li><a href='https://pypi.org/project/openavmkit/'>Package on PyPI</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/changelog.md'>Changelog</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/CONTRIBUTING.md'>Contributing</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>Community</h4>
+        <ul>
+          <li><a href='https://discord.gg/4fCkSCPPJD'>Discord</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/issues'>Issue tracker</a></li>
+          <li><a href='https://www.iaao.org'>IAAO</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>License</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/LICENSE'>AGPLv3 or commercial</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/LICENSE-PHILOSOPHY.md'>Why dual-licensed</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class='footer-bottom'>
+      &copy; <span id='year'></span> Lars A. Doucet. Free and open source software,
+      dual-licensed under the
+      <a href='https://www.gnu.org/licenses/agpl-3.0.html'>GNU AGPLv3</a>
+      and a commercial license.
+    </div>
+  </footer>
+
+  <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
+  <script src='../assets/tour.js' defer></script>
+  <script src='../assets/oakbox-release.js' defer></script>
+</body>
+</html>

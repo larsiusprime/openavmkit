@@ -72,153 +72,8 @@
   }
   </script>
   <link rel='preconnect' href='https://fonts.gstatic.com'>
-  <link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap' rel='stylesheet'>
-  <style>
-    /* ============================================================
-       Updated palette (banner-inspired, cooler variant)
-       ------------------------------------------------------------
-       Deep Indigo       #201C26  (background)
-       Slate Indigo      #2C2C45  (body text)
-       Lavender Steel    #5C6896  (muted accents)
-       Royal Indigo      #475289  (primary accent / links / CTA)
-       Royal Indigo Dark #323963  (hover / darken)
-       Warm Amber        #D2A262  (primary button)
-       Bronze            #9B6A47  (primary hover/darken)
-    ============================================================ */
-
-    :root {
-      --color-bg-dark: #201C26;
-      --color-bg-light: #F8F9FB;
-      --color-text: #2C2C45;
-      --color-text-invert: #FFFFFF;
-      --color-primary: #475289;          /* swapped from warm amber -> royal indigo */
-      --color-primary-dark: #323963;     /* darker shade for hover */
-      --color-accent-muted: #414a6a;     /* softer copy & accents */
-      --color-button: #D2A262;
-      --color-button-hover: #9B6A47;
-      --radius-lg: 12px;
-      --shadow-card: 0 8px 20px rgba(0,0,0,0.08);
-    }
-
-    /* --- Global Reset & Typography --- */
-    *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
-    body{font-family:'Inter',sans-serif;line-height:1.6;color:var(--color-text);background:#f7f6ff;}
-    a{color:inherit;text-decoration:none;transition:color .2s ease;}
-    a:hover{color:var(--color-primary);} /* link hover uses new primary */
-
-    /* --- Header / Navigation --- */
-    /* Sticky, not fixed: a fixed header is out of flow, so the hero needed a
-       hardcoded margin-top to clear it — and that magic number was wrong on
-       phones, where the nav wraps to two rows and overlapped the headline.
-       Sticky stays in flow, so it clears itself at any height. */
-    header{background:#fff;position:sticky;top:0;z-index:999;border-bottom:1px solid #e2e8f0;backdrop-filter:saturate(180%) blur(6px);}
-    .nav-container{max-width:1200px;margin:0 auto;padding:1rem 2rem;display:flex;align-items:center;justify-content:space-between;}
-    nav ul{list-style:none;display:flex;gap:1.5rem;}
-    nav li a{font-weight:500;color:var(--color-text);}
-    nav li a:hover{color:var(--color-primary);} /* hover now indigo */
-
-    /* --- Hero Section --- */
-    .hero{
-      position:relative;padding:8rem 1rem;text-align:center;color:var(--color-text-invert);
-    }
-    /* JPEG first so old browsers still get a background, then image-set upgrades
-       to WebP where supported. `background-attachment: fixed` was removed: it is
-       ignored or janky on iOS Safari and forces a full repaint on every scroll. */
-    .hero::before{
-      content:"";position:absolute;inset:0;z-index:-2;
-      background:url('images/banner-texture.jpg') center/cover no-repeat;
-      background-image:image-set(url('images/banner-texture.webp') type('image/webp'),
-                                 url('images/banner-texture.jpg') type('image/jpeg'));
-    }
-    .hero::after{content:"";position:absolute;inset:0;background:rgba(32,28,38,0.65);z-index:-1;} /* readability overlay */
-    /* Hero lockup mirrors the social card: mark, wordmark, amber category line.
-       Name and tagline live inside one <h1> so the page's single top-level
-       heading carries both the brand and the category keywords. */
-    .hero-logo{display:block;margin:0 auto 1.5rem;}
-    .hero h1{margin-bottom:1.25rem;}
-    .hero-title__name{display:block;font-size:4rem;font-weight:700;line-height:1.05;letter-spacing:-0.02em;}
-    .hero-title__tag{display:block;font-size:1.75rem;font-weight:600;line-height:1.25;color:var(--color-button);margin-top:.5rem;}
-    .hero p{font-size:1.2rem;margin:0 auto 2.5rem;max-width:720px;color:#E4E6F0;}
-    .btn-primary{display:inline-block;background:var(--color-button);color:var(--color-text-invert);padding:0.75rem 1.75rem;border-radius:var(--radius-lg);font-weight:600;transition:background .2s ease;}
-    .btn-primary:hover{background:var(--color-button-hover);}
-
-    /* --- Hero actions + install command --- */
-    .hero-actions{display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;margin-bottom:2rem;}
-    .btn-ghost{display:inline-block;padding:0.75rem 1.75rem;border-radius:var(--radius-lg);font-weight:600;color:var(--color-text-invert);border:1px solid rgba(255,255,255,0.55);transition:background .2s ease,border-color .2s ease;}
-    .btn-ghost:hover{background:rgba(255,255,255,0.12);border-color:#fff;color:var(--color-text-invert);}
-    .install{display:inline-flex;align-items:stretch;gap:0;border:1px solid rgba(255,255,255,0.28);border-radius:10px;overflow:hidden;background:rgba(20,18,26,0.55);max-width:100%;}
-    .install code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1rem;padding:0.7rem 1rem;color:#fff;white-space:nowrap;overflow-x:auto;}
-    .install__copy{font:inherit;font-size:.875rem;font-weight:600;cursor:pointer;border:0;border-left:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.10);color:#fff;padding:0 1rem;transition:background .2s ease;}
-    .install__copy:hover{background:rgba(255,255,255,0.2);}
-
-    /* --- Sections (Image + Text) --- */
-    .section{max-width:1200px;margin:0 auto;padding:4rem 1rem;display:flex;flex-wrap:wrap;gap:2rem;align-items:center;}
-    .section:nth-of-type(even){flex-direction:row-reverse;}
-    /* The <img> now lives inside a <picture>, so the flex child is the picture.
-       No aspect-ratio/object-fit crop: the sources are natively ~16:9 and carry
-       width/height attributes, which is what reserves space and prevents shift. */
-    .section picture{flex:1 1 400px;min-width:0;}
-    .section img{display:block;width:100%;height:auto;max-width:100%;border-radius:var(--radius-lg);box-shadow:var(--shadow-card);background:#e2e8f0;}
-    .section-content{flex:1 1 360px;}
-    .section-content h2{font-size:2rem;margin-bottom:1rem;color:var(--color-text);}
-    .section-content p{margin-bottom:1rem;color:var(--color-accent-muted);}    
-
-    /* --- Feature Grid --- */
-    .features-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:2rem;padding:2rem 0;}
-    .feature-card{background:#fff;border:1px solid rgba(71,82,137,0.15);border-radius:var(--radius-lg);padding:2rem;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,0.04);transition:transform .15s ease;}
-    .feature-card:hover{transform:translateY(-4px);}    
-    .feature-card h3{font-size:1.25rem;font-weight:600;margin-bottom:.75rem;color:var(--color-text);}
-    .feature-card p{font-size:.95rem;color:var(--color-accent-muted);}    
-
-    /* --- Call-to-Action --- */
-    .cta{background:var(--color-primary);color:var(--color-text-invert);text-align:center;padding:4rem 1rem;}
-    .cta h2{font-size:2.5rem;font-weight:700;margin-bottom:1rem;}
-    .cta p{font-size:1.2rem;margin-bottom:2rem;}
-
-    /* --- Footer --- */
-    footer{background:var(--color-bg-dark);color:#B2B5C9;padding:3rem 1rem;}
-    .footer-container{max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:2rem;}
-    .footer-column{flex:1 1 200px;min-width:150px;}
-    .footer-column h4{font-size:1rem;font-weight:600;margin-bottom:.75rem;color:#fff;}
-    .footer-column ul{list-style:none;}
-    .footer-column li{margin-bottom:.5rem;}
-    .footer-bottom{text-align:center;margin-top:2rem;font-size:.875rem;color:#8A8DA3;}
-
-    /* --- Responsive Tweaks --- */
-    @media (max-width:768px){
-      .hero{padding:4rem 1rem;}
-      .hero-logo{width:76px;height:76px;margin-bottom:1rem;}
-      .hero-title__name{font-size:2.6rem;}
-      .hero-title__tag{font-size:1.25rem;}
-      .hero p{font-size:1.05rem;}
-      .section{flex-direction:column;}
-      header .nav-container{flex-direction:column;gap:1rem;}
-      nav ul{flex-wrap:wrap;justify-content:center;}
-    }
-    
-    /* --- Brand (logo + word-mark) --- */
-    .brand{
-      display:inline-flex;
-      align-items:center;
-      gap:0.35em;            /* space scales with font-size */
-      font-size:1.25rem;     /* same as your old .logo rule */
-      font-weight:700;
-      color:var(--color-primary);
-      text-decoration:none;
-    }
-
-    .brand__icon{
-      height:1em;
-      width:1em;
-      flex:0 0 auto;
-      background:currentColor;                      /* paints the colour */
-      mask:url("images/logo_white.svg") center/contain no-repeat;
-      -webkit-mask:url("images/logo_white.svg") center/contain no-repeat; /* Safari */
-    }
-
-  .brand__name{line-height:1;} /* removes extra descender space */
-
-  </style>
+  <link href='https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=Inter:wght@400;600;700&display=swap' rel='stylesheet'>
+  <link rel='stylesheet' href='assets/site.css'>
 </head>
 <body>
   <header>
@@ -282,22 +137,99 @@
     </div>
   </header>
 
-  <section class='hero'>
-    <img class='hero-logo' src='images/logo_white.svg' alt='' width='104' height='104' fetchpriority='high'>
-    <h1>
-      <span class='hero-title__name'>OpenAVMKit</span>
-      <span class='hero-title__tag'>Open Source Mass Appraisal &amp; AVM Toolkit</span>
-    </h1>
-    <p>A free and open source Python library for computer-assisted mass appraisal (CAMA) — built for county assessors, appraisal districts, and property tax researchers who need valuations they can defend and reproduce.</p>
-    <div class='hero-actions'>
-      <a href="docs/getting_started/" class="btn-primary">Get Started</a>
-      <a href="https://github.com/larsiusprime/openavmkit" class="btn-ghost">View on GitHub</a>
+  <section class='hero hero--plain'>
+    <div class='hero__intro'>
+      <h1>
+        <span class='hero-title__name'><span class='hero-title__mark' aria-hidden='true'></span>OpenAVMKit</span>
+        <span class='hero-title__tag'>Open Source Mass Appraisal &amp; AVM Toolkit</span>
+      </h1>
+      <p>Free software for computer-assisted mass appraisal (CAMA), built for county assessors, appraisal districts, and property tax researchers who need valuations they can defend and reproduce. Use it either way:</p>
     </div>
-    <div class='install'>
-      <code id='install-cmd'>pip install openavmkit</code>
-      <button class='install__copy' type='button' data-copy='install-cmd'>Copy</button>
+
+    <!-- Two ways in, each dressed as what it is: the desktop app as OAK box's own oak box, Manila folder and paper;
+         the library as a terminal. -->
+    <div class='doors'>
+      <div class='door door--app oak-box'>
+        <div class='oak-box__lid'><h2 class='plate'>OAK box</h2></div>
+        <div class='folder'>
+          <div class='folder__tabs'><p class='folder__tab is-open door__lead'>The desktop app. No code needed.</p></div>
+          <div class='folder__panel'>
+            <div class='sheet'>
+              <p>OpenAVMKit in a box. Point it at your parcel and sales files, and click through a valuation one step at a time, on your own PC.</p>
+              <ul class='ticks'>
+                <li>Bring your data in</li>
+                <li>Check the sales</li>
+                <li>Check the roll's values</li>
+                <li>Build models, value every parcel</li>
+                <li>Print the report</li>
+              </ul>
+              <div class='door__actions'>
+                <a href='https://github.com/larsiusprime/oakbox/releases' class='oak-button oak-button--primary' data-oakbox-download>Download for Windows</a>
+                <a href='oakbox/' class='oak-button'>See how it works</a>
+              </div>
+              <p class='sheet__meta'><span data-oakbox-version>Early preview</span> &middot; Windows 10 and 11 &middot; free</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class='door door--lib term'>
+        <div class='term__bar'><span class='term__dots' aria-hidden='true'><i></i><i></i><i></i></span><h2 class='term__title'>openavmkit</h2></div>
+        <div class='term__body'>
+          <p class='term__lead door__lead'>The Python library. Full control.</p>
+          <p class='term__comment'># Script the whole pipeline from notebooks or your</p>
+          <p class='term__comment'># own code, driven by one settings file you can</p>
+          <p class='term__comment'># hand to anyone.</p>
+          <div class='term__line term__line--copy'><span class='term__prompt'>$</span> <code id='install-cmd'>pip install openavmkit</code><button class='install__copy' type='button' data-copy='install-cmd'>copy</button></div>
+          <div class='term__line'><span class='term__prompt'>$</span> python</div>
+          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> <span class='tk-k'>from</span> openavmkit.pipeline <span class='tk-k'>import</span> *</div>
+          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> settings = load_settings()</div>
+          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> try_models(sales_univ_pair, settings)</div>
+          <div class='term__line term__comment'># LightGBM, MRA, GWR, XGBoost, CatBoost, ensembles</div>
+          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> <span class='term__cursor' aria-hidden='true'></span></div>
+          <div class='door__actions'>
+            <a href="docs/getting_started/" class="term-button">./get-started</a>
+            <a href="docs/" class="term-button">./docs</a>
+            <a href="https://github.com/larsiusprime/openavmkit" class="term-button">./github</a>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
+
+  <section id='oakbox' class='oakbox'>
+    <div class='oakbox__lid'><span class='plate'>OAK box</span></div>
+    <div class='oakbox__inner'>
+      <div class='folder folder--wide'>
+        <div class='folder__tabs'><h2 class='folder__tab is-open'>OpenAVMKit in a box</h2></div>
+        <div class='folder__panel oakbox__split'>
+          <div class='sheet'>
+            <p class='sheet__title'>A desktop app for assessors.</p>
+            <p>It takes a county's parcel and sales files through OpenAVMKit one step at a time, and explains each result in plain words.</p>
+            <ul class='ticks'>
+              <li><strong>No Python, no notebooks.</strong> One installer, no admin rights.</li>
+              <li><strong>Your files stay on your PC.</strong> Nothing is uploaded.</li>
+              <li><strong>Every decision shown.</strong> What each step kept, what it dropped, and why.</li>
+              <li><strong>The same engine.</strong> Results can be checked in code.</li>
+            </ul>
+            <div class='door__actions'>
+              <a href='https://github.com/larsiusprime/oakbox/releases' class='oak-button oak-button--primary' data-oakbox-download>Download for Windows</a>
+              <a href='oakbox/' class='oak-button'>Take the tour</a>
+            </div>
+            <p class='sheet__meta'><span data-oakbox-version>Early preview</span> &middot; Windows 10 and 11, 64-bit &middot; free and open source</p>
+          </div>
+          <a class='oakbox__shot' href='oakbox/'>
+            <img src='images/oakbox/models.webp' alt='OAK box screenshot. Model values beside the roll&#39;s on the same sales, and every parcel mapped by value per square foot.' width='1800' height='1125' loading='lazy' decoding='async'>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class='section-intro'>
+    <h2>One engine under both</h2>
+    <p>OAK box runs OpenAVMKit. Everything below is in the library, and the app puts it on screen.</p>
+  </div>
 
   <!-- ======== Core Sections ======== -->
   
@@ -313,6 +245,7 @@
       <p>Download spatial variables from public sources and automatically tag parcels with them.</p>
       <p>Get street adjacency from OpenStreetMap, building footprints from Overture, statistics from the US Census, topography from USGS, and more.</p>
       <p>Automatically calculate distances between parcels and landmarks you care about—CBDs, universities, golf courses, and beyond.</p>
+      <p>Measure each lot's frontage on streets, and on water, a golf course, or any shapes you supply.</p>
     </div>
   </section>
   
@@ -326,7 +259,7 @@
       <h2>Deploy AVM Algorithms</h2>
       <p>Build automated valuation models using MRA, GWR, LightGBM, XGBoost, CatBoost, layered comparable sales, and more—all through one unified interface.</p>
       <p>Ensemble multiple model results together for maximum performance.</p>
-      <p>See what drove every prediction: SHAP contributions and per-feature parameters are written out for each model, ensembles included, so no value is a black box.</p>
+      <p>See what drove every prediction: per-feature value contributions are written out for each model, ensembles included. Use them as adjustments in a comp grid, or to answer "why is my value this number?"</p>
     </div>
   </section>
 
@@ -354,7 +287,7 @@
     <div class='section-content'>
       <h2>Clean Data</h2>
       <p>Detect anomalous sales that undermine your predictive models—price outliers within clusters of similar properties, and suspicious price clusters.</p>
-      <p>Flag multi-parcel deals and misclassified vacant sales from deed IDs, sale dates, and prices.</p>
+      <p>Flag multi-parcel deals by deed ID or same date and price, and parcels "sold vacant" with a building older than the sale.</p>
       <p>Exclude invalid sales with legible and defensible rules you write down once, rather than one-off judgment calls.</p>
     </div>
   </section>
@@ -392,10 +325,6 @@
       <p style='text-align:center;max-width:720px;margin:0 auto;'>The parts of the job that generic modeling tools skip, and that you get asked about at hearings.</p>
       <div class='features-grid'>
         <div class='feature-card'>
-          <h3>Sales validation</h3>
-          <p>Catch non-arms-length sales before they poison the model: spot potential multi-parcel deals by deed ID or same-date-and-price, parcels "sold vacant" with a building older than the sale, and price outliers within homogenous clusters.</p>
-        </div>
-        <div class='feature-card'>
           <h3>Horizontal equity</h3>
           <p>Are similar properties in similar locations valued alike? Cluster comparable parcels and measure the horizontal dispersion of valuations within each cluster (CHD).</p>
         </div>
@@ -404,16 +333,20 @@
           <p>Are low-value and high-value properties valued with the same accuracy? PRD and PRB with bootstrap confidence intervals, per-quantile median ratios, and the new VEI stat.</p>
         </div>
         <div class='feature-card'>
-          <h3>Ensemble modeling</h3>
-          <p>Combine models into a prediction that beats any one of them alone, and get reassembled per-feature value contributions for the ensemble itself.</p>
+          <h3>Check an existing roll</h3>
+          <p>Run a ratio study on the values already on your roll, with and without outliers, and see each property class judged against IAAO standards.</p>
         </div>
         <div class='feature-card'>
           <h3>Time adjustment</h3>
           <p>Build a market index from your own sales and adjust prices to your valuation date, or load in an index you already trust.</p>
         </div>
         <div class='feature-card'>
-          <h3>Explainable predictions</h3>
-          <p>Per-feature value contributions for every model, which you can use as adjustments in a comp grid or to answer "why is my value this number?"</p>
+          <h3>Waterfront and frontage</h3>
+          <p>Feet of frontage on lakes, canals, rivers and coast, straight from OpenStreetMap or your own shapefile, with doubtful cases flagged for review.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Variable selection</h3>
+          <p>Each candidate variable is tested for correlation, collinearity and significance, with the result of every test shown, so you can say why a variable is in the model.</p>
         </div>
       </div>
     </div>
@@ -442,8 +375,11 @@
 
   <section class='cta'>
     <h2>Ready to get started?</h2>
-    <p>Download the latest release and join a growing user community.</p>
-    <a href='/docs/getting_started/' class='btn-primary'>Get Started</a>
+    <p>Download the app or install the library, and join a growing user community.</p>
+    <div class='hero-actions'>
+      <a href='https://github.com/larsiusprime/oakbox/releases' class='btn-primary' data-oakbox-download>Download OAK box</a>
+      <a href='/docs/getting_started/' class='btn-ghost'>Get started with Python</a>
+    </div>
   </section>
 
   <footer>
@@ -455,6 +391,15 @@
           <li><a href='/docs/getting_started/'>Getting started</a></li>
           <li><a href='/docs/tutorial/'>Tutorial</a></li>
           <li><a href='/api/'>API reference</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>OAK box</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-release>Download</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/tree/main/sample'>Sample data</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox'>Source on GitHub</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/issues'>Issue tracker</a></li>
         </ul>
       </div>
       <div class='footer-column'>
@@ -519,5 +464,6 @@
       });
     });
   </script>
+  <script src='assets/oakbox-release.js' defer></script>
 </body>
 </html>

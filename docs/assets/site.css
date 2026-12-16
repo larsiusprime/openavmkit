@@ -1,0 +1,333 @@
+/* Styles for the hand-written pages (the home page and /oakbox/). The docs are MkDocs Material's own. */
+  /* ============================================================
+     Updated palette (banner-inspired, cooler variant)
+     ------------------------------------------------------------
+     Deep Indigo       #201C26  (background)
+     Slate Indigo      #2C2C45  (body text)
+     Lavender Steel    #5C6896  (muted accents)
+     Royal Indigo      #475289  (primary accent / links / CTA)
+     Royal Indigo Dark #323963  (hover / darken)
+     Warm Amber        #D2A262  (primary button)
+     Bronze            #9B6A47  (primary hover/darken)
+  ============================================================ */
+
+  :root {
+    --color-bg-dark: #201C26;
+    --color-bg-light: #F8F9FB;
+    --color-text: #2C2C45;
+    --color-text-invert: #FFFFFF;
+    --color-primary: #475289;          /* swapped from warm amber -> royal indigo */
+    --color-primary-dark: #323963;     /* darker shade for hover */
+    --color-accent-muted: #414a6a;     /* softer copy & accents */
+    --color-button: #D2A262;
+    --color-button-hover: #9B6A47;
+    --radius-lg: 12px;
+    --shadow-card: 0 8px 20px rgba(0,0,0,0.08);
+  }
+
+  /* --- Global Reset & Typography --- */
+  *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'Inter',sans-serif;line-height:1.6;color:var(--color-text);background:#f7f6ff;}
+  a{color:inherit;text-decoration:none;transition:color .2s ease;}
+  a:hover{color:var(--color-primary);} /* link hover uses new primary */
+
+  /* --- Header / Navigation --- */
+  /* Sticky, not fixed: a fixed header is out of flow, so the hero needed a
+     hardcoded margin-top to clear it — and that magic number was wrong on
+     phones, where the nav wraps to two rows and overlapped the headline.
+     Sticky stays in flow, so it clears itself at any height. */
+  header{background:#fff;position:sticky;top:0;z-index:999;border-bottom:1px solid #e2e8f0;backdrop-filter:saturate(180%) blur(6px);}
+  .nav-container{max-width:1200px;margin:0 auto;padding:1rem 2rem;display:flex;align-items:center;justify-content:space-between;}
+  nav ul{list-style:none;display:flex;gap:1.5rem;}
+  nav li a{font-weight:500;color:var(--color-text);}
+  nav li a:hover{color:var(--color-primary);} /* hover now indigo */
+
+  /* --- Hero Section --- */
+  .hero{
+    position:relative;padding:8rem 1rem;text-align:center;color:var(--color-text-invert);
+  }
+  /* JPEG first so old browsers still get a background, then image-set upgrades
+     to WebP where supported. `background-attachment: fixed` was removed: it is
+     ignored or janky on iOS Safari and forces a full repaint on every scroll. */
+  .hero::before{
+    content:"";position:absolute;inset:0;z-index:-2;
+    background:url('../images/banner-texture.jpg') center/cover no-repeat;
+    background-image:image-set(url('../images/banner-texture.webp') type('image/webp'),
+                               url('../images/banner-texture.jpg') type('image/jpeg'));
+  }
+  .hero::after{content:"";position:absolute;inset:0;background:rgba(32,28,38,0.65);z-index:-1;} /* readability overlay */
+  /* Hero lockup mirrors the social card: mark, wordmark, amber category line.
+     Name and tagline live inside one <h1> so the page's single top-level
+     heading carries both the brand and the category keywords. */
+  .hero-logo{display:block;margin:0 auto 1.5rem;}
+  .hero h1{margin-bottom:1.25rem;}
+  .hero-title__name{display:block;font-size:4rem;font-weight:700;line-height:1.05;letter-spacing:-0.02em;}
+  .hero-title__tag{display:block;font-size:1.75rem;font-weight:600;line-height:1.25;color:var(--color-button);margin-top:.5rem;}
+  .hero p{font-size:1.2rem;margin:0 auto 2.5rem;max-width:720px;color:#E4E6F0;}
+  .btn-primary{display:inline-block;background:var(--color-button);color:var(--color-text-invert);padding:0.75rem 1.75rem;border-radius:var(--radius-lg);font-weight:600;transition:background .2s ease;}
+  .btn-primary:hover{background:var(--color-button-hover);}
+
+  /* --- Hero actions + install command --- */
+  .hero-actions{display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;margin-bottom:2rem;}
+  .btn-ghost{display:inline-block;padding:0.75rem 1.75rem;border-radius:var(--radius-lg);font-weight:600;color:var(--color-text-invert);border:1px solid rgba(255,255,255,0.55);transition:background .2s ease,border-color .2s ease;}
+  .btn-ghost:hover{background:rgba(255,255,255,0.12);border-color:#fff;color:var(--color-text-invert);}
+  .install{display:inline-flex;align-items:stretch;gap:0;border:1px solid rgba(255,255,255,0.28);border-radius:10px;overflow:hidden;background:rgba(20,18,26,0.55);max-width:100%;}
+  .install code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1rem;padding:0.7rem 1rem;color:#fff;white-space:nowrap;overflow-x:auto;}
+  .install__copy{font:inherit;font-size:.875rem;font-weight:600;cursor:pointer;border:0;border-left:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.10);color:#fff;padding:0 1rem;transition:background .2s ease;}
+  .install__copy:hover{background:rgba(255,255,255,0.2);}
+
+  /* --- Sections (Image + Text) --- */
+  .section{max-width:1200px;margin:0 auto;padding:4rem 1rem;display:flex;flex-wrap:wrap;gap:2rem;align-items:center;}
+  .section:nth-of-type(even){flex-direction:row-reverse;}
+  /* The <img> now lives inside a <picture>, so the flex child is the picture.
+     No aspect-ratio/object-fit crop: the sources are natively ~16:9 and carry
+     width/height attributes, which is what reserves space and prevents shift. */
+  .section picture{flex:1 1 400px;min-width:0;}
+  .section img{display:block;width:100%;height:auto;max-width:100%;border-radius:var(--radius-lg);box-shadow:var(--shadow-card);background:#e2e8f0;}
+  .section-content{flex:1 1 360px;}
+  .section-content h2{font-size:2rem;margin-bottom:1rem;color:var(--color-text);}
+  .section-content p{margin-bottom:1rem;color:var(--color-accent-muted);}    
+
+  /* --- Feature Grid --- */
+  .features-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:2rem;padding:2rem 0;}
+  .feature-card{background:#fff;border:1px solid rgba(71,82,137,0.15);border-radius:var(--radius-lg);padding:2rem;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,0.04);transition:transform .15s ease;}
+  .feature-card:hover{transform:translateY(-4px);}    
+  .feature-card h3{font-size:1.25rem;font-weight:600;margin-bottom:.75rem;color:var(--color-text);}
+  .feature-card p{font-size:.95rem;color:var(--color-accent-muted);}    
+
+  /* --- Call-to-Action --- */
+  .cta{background:var(--color-primary);color:var(--color-text-invert);text-align:center;padding:4rem 1rem;}
+  .cta h2{font-size:2.5rem;font-weight:700;margin-bottom:1rem;}
+  .cta p{font-size:1.2rem;margin-bottom:2rem;}
+
+  /* --- Footer --- */
+  footer{background:var(--color-bg-dark);color:#B2B5C9;padding:3rem 1rem;}
+  .footer-container{max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:2rem;}
+  .footer-column{flex:1 1 200px;min-width:150px;}
+  .footer-column h4{font-size:1rem;font-weight:600;margin-bottom:.75rem;color:#fff;}
+  .footer-column ul{list-style:none;}
+  .footer-column li{margin-bottom:.5rem;}
+  .footer-bottom{text-align:center;margin-top:2rem;font-size:.875rem;color:#8A8DA3;}
+
+  /* --- Responsive Tweaks --- */
+  @media (max-width:768px){
+    .hero{padding:4rem 1rem;}
+    .hero-logo{width:76px;height:76px;margin-bottom:1rem;}
+    .hero-title__name{font-size:2.6rem;}
+    .hero-title__tag{font-size:1.25rem;}
+    .hero p{font-size:1.05rem;}
+    .section{flex-direction:column;}
+    header .nav-container{flex-direction:column;gap:1rem;}
+    nav ul{flex-wrap:wrap;justify-content:center;}
+  }
+
+  /* --- Brand (logo + word-mark) --- */
+  .brand{
+    display:inline-flex;
+    align-items:center;
+    gap:0.35em;            /* space scales with font-size */
+    font-size:1.25rem;     /* same as your old .logo rule */
+    font-weight:700;
+    color:var(--color-primary);
+    text-decoration:none;
+  }
+
+  .brand__icon{
+    height:1em;
+    width:1em;
+    flex:0 0 auto;
+    background:currentColor;                      /* paints the colour */
+    mask:url("../images/logo_white.svg") center/contain no-repeat;
+    -webkit-mask:url("../images/logo_white.svg") center/contain no-repeat; /* Safari */
+  }
+
+.brand__name{line-height:1;} /* removes extra descender space */
+
+
+/* --- Hero: no photo, the two ways in are the picture --- */
+.hero--plain{padding:3.25rem 1rem 4rem;color:var(--color-text);background:linear-gradient(to bottom,#fff,#f7f6ff 70%);}
+.hero--plain::before,.hero--plain::after{content:none;}
+.hero__intro{max-width:820px;margin:0 auto 2.25rem;}
+.hero--plain h1{margin-bottom:1rem;}
+.hero--plain .hero-title__name{display:flex;align-items:center;justify-content:center;gap:.3em;font-size:3.25rem;color:var(--color-primary-dark);}
+.hero-title__mark{width:1em;height:1em;flex:0 0 auto;background:currentColor;mask:url('../images/logo_white.svg') center/contain no-repeat;-webkit-mask:url('../images/logo_white.svg') center/contain no-repeat;}
+.hero--plain .hero-title__tag{font-size:1.4rem;color:#8a5a2b;}
+.hero--plain .hero__intro p{font-size:1.1rem;margin:0 auto;max-width:720px;color:var(--color-accent-muted);}
+
+.doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem;max-width:1120px;margin:0 auto;text-align:left;align-items:stretch;}
+.door{display:flex;flex-direction:column;min-width:0;}
+.door__actions{display:flex;flex-wrap:wrap;gap:.6rem;}
+
+/* ============================================================
+   OAK box's own look, from its stylesheet (oakbox: web/src/styles.css): an oak box, a brass
+   nameplate, a Manila folder with tabs, white paper, bevelled buttons, IBM Plex.
+   ============================================================ */
+.oak-box,.oakbox{
+  --manila:#f8f0d4;--manila-back:#efe3bd;--manila-edge:#c8b277;--manila-ink:#4a3b1c;
+  --paper-edge:#d8d2c0;--oak-text:#1c1e20;--oak-muted:#565b61;
+  --plate-hi:#f5e7b4;--plate-mid:#d6b86e;--plate-lo:#a98a42;--plate-edge:#6a5220;--plate-text:#2a1d06;
+  font-family:'IBM Plex Sans','Segoe UI',system-ui,sans-serif;color:var(--oak-text);
+}
+/* Polished oak: varnish over the flat-sawn grain (images/oakbox/oak-h.svg, the app's own, at its own size). */
+.oak-box{
+  padding:0 10px 10px;border:1px solid #4a2e15;border-radius:6px;
+  background:linear-gradient(rgba(255,248,235,0.22),rgba(60,30,5,0.18)),url('../images/oakbox/oak-h.svg') 0 0/1280px 120px repeat,#b98450;
+  box-shadow:inset 0 1px 0 rgba(255,240,215,0.4),0 10px 28px rgba(40,20,0,0.35);
+}
+.oak-box__lid{display:flex;justify-content:center;padding:9px 0;}
+/* The nameplate: brushed brass with two slotted screws. */
+.plate{
+  position:relative;display:inline-flex;align-items:center;margin:0;padding:.2rem 1.7rem;
+  font-size:1.15rem;font-weight:600;line-height:1.5;letter-spacing:.01em;color:var(--plate-text);
+  border:1px solid var(--plate-edge);border-radius:3px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='60'%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.8' numOctaves='2' seed='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.5 -0.15'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23b)'/%3E%3C/svg%3E") 0 0/600px 60px,
+    linear-gradient(to bottom,var(--plate-hi),var(--plate-mid) 55%,var(--plate-lo));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.65),inset 0 -1px 0 rgba(0,0,0,0.15),0 1px 1px rgba(30,15,0,0.45),0 2px 5px rgba(30,15,0,0.2);
+  text-shadow:0 1px 0 rgba(255,255,255,0.45);
+}
+.plate::before,.plate::after{
+  content:"";position:absolute;top:50%;width:.5rem;height:.5rem;margin-top:-.25rem;border-radius:50%;
+  background:linear-gradient(55deg,transparent 40%,rgba(0,0,0,0.5) 40% 60%,transparent 60%),radial-gradient(circle at 35% 30%,var(--plate-hi),var(--plate-lo) 75%);
+  box-shadow:0 0 0 1px rgba(0,0,0,0.3);
+}
+.plate::before{left:.5rem;}
+.plate::after{right:.5rem;transform:rotate(70deg);}
+
+/* A Manila folder: its tabs along the top edge, the open one running into it. */
+.folder{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;}
+.folder__tabs{display:flex;flex-wrap:nowrap;overflow:hidden;margin-bottom:-1px;position:relative;z-index:1;}
+.folder__tab{flex:none;white-space:nowrap;margin:0;padding:.2rem .7rem;font-size:.9rem;font-weight:400;line-height:1.5;border:1px solid var(--manila-edge);border-radius:7px 7px 0 0;background:var(--manila-back);color:var(--manila-ink);}
+.folder__tab + .folder__tab{margin-left:-1px;}
+.folder__tab.is-open{position:relative;background:var(--manila);border-bottom-color:var(--manila);color:var(--oak-text);font-weight:600;}
+.folder__panel{flex:1 1 auto;display:flex;flex-direction:column;background:var(--manila);border:1px solid var(--manila-edge);border-radius:0 5px 5px 5px;box-shadow:0 2px 6px rgba(0,0,0,0.35);padding:.9rem;}
+/* A sheet of paper on the folder. */
+.sheet{flex:1 1 auto;display:flex;flex-direction:column;gap:.7rem;background:#fff;border:1px solid var(--paper-edge);border-radius:3px;box-shadow:0 1px 1px rgba(70,55,20,0.16),0 3px 8px rgba(70,55,20,0.12);padding:1.2rem 1.3rem;font-size:1rem;line-height:1.5;}
+.sheet p{margin:0;}
+.sheet__title{font-size:1.2rem;font-weight:600;}
+.sheet__meta{font-size:.85rem;color:var(--oak-muted);}
+/* The wizard's list of steps, each ticked. */
+.ticks{list-style:none;display:flex;flex-direction:column;gap:.3rem;flex:1 1 auto;}
+.ticks li{position:relative;padding-left:1.6rem;}
+.ticks li::before{content:"\2713";position:absolute;left:0;top:.28em;width:1rem;height:1rem;display:grid;place-items:center;font-size:.72rem;font-weight:700;line-height:1;color:#fff;background:#3f9a57;border:1px solid #1b6a32;border-radius:3px;}
+/* The app's buttons: raised, lit from above. */
+.oak-button{display:inline-block;font:inherit;font-weight:600;white-space:nowrap;padding:.45rem 1rem;color:#1c1e20;border:1px solid #9a9a9a;border-radius:4px;background:linear-gradient(to bottom,#fff,#dadada);box-shadow:inset 0 1px 0 rgba(255,255,255,0.8),0 1px 2px rgba(0,0,0,0.2);}
+.oak-button:hover{color:#1c1e20;background:linear-gradient(to bottom,#fff,#e8e8e8);}
+.oak-button:active{box-shadow:inset 0 1px 3px rgba(0,0,0,0.3);}
+.oak-button--primary,.oak-button--primary:hover{color:#fff;border-color:#1f4b8e;background:linear-gradient(to bottom,#4a86d8,#2c62b4);box-shadow:inset 0 1px 0 rgba(255,255,255,0.35),0 1px 2px rgba(0,0,0,0.3);text-shadow:0 -1px 0 rgba(0,0,0,0.25);}
+.oak-button--primary:hover{background:linear-gradient(to bottom,#5b95e3,#2f68ba);}
+
+/* ============================================================
+   The library's door: a terminal.
+   ============================================================ */
+.term{--term-bg:#15131b;--term-fg:#d7dae8;--term-dim:#7f86a3;--term-green:#8fd694;--term-amber:#e2b877;
+  font-family:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92rem;line-height:1.65;color:var(--term-fg);
+  background:var(--term-bg);border:1px solid #05040a;border-radius:8px;overflow:hidden;box-shadow:0 10px 28px rgba(20,18,26,0.35);}
+.term__bar{display:flex;align-items:center;gap:.75rem;padding:.55rem .8rem;background:#2a2733;border-bottom:1px solid #05040a;}
+.term__dots{display:flex;gap:.4rem;}
+.term__dots i{width:.7rem;height:.7rem;border-radius:50%;background:#5a5768;}
+.term__title{margin:0;font-size:.9rem;font-weight:600;color:#c3c6d8;}
+.term__body{flex:1 1 auto;display:flex;flex-direction:column;padding:1.1rem 1.2rem 1.2rem;min-width:0;}
+.term__body p{margin:0;}
+.term__comment{color:var(--term-dim);}
+.term__line{white-space:pre-wrap;overflow-wrap:anywhere;}
+.term__line code{font:inherit;color:#fff;}
+.term__prompt{color:var(--term-green);user-select:none;}
+.term__line--copy{margin-top:.9rem;}
+.tk-k{color:var(--term-amber);}
+.term .install__copy{font:inherit;font-size:.8rem;margin-left:.9rem;padding:0 .5rem;cursor:pointer;color:var(--term-dim);background:transparent;border:1px solid #4a4760;border-radius:3px;}
+.term .install__copy:hover{color:#fff;border-color:#8a87a0;background:transparent;}
+.term__cursor{display:inline-block;width:.6em;height:1.1em;vertical-align:text-bottom;background:var(--term-fg);animation:term-blink 1.1s steps(1) infinite;}
+@keyframes term-blink{50%{opacity:0;}}
+@media (prefers-reduced-motion:reduce){.term__cursor{animation:none;}}
+.term .door__actions{margin-top:auto;padding-top:1.1rem;gap:.5rem 1.4rem;}
+.term-button{color:var(--term-green);font-weight:600;text-decoration:underline;text-decoration-color:rgba(143,214,148,0.4);text-underline-offset:3px;}
+.term-button:hover{color:#fff;}
+
+/* ============================================================
+   The OAK box band and page: the inside of the box. Dark oak boards, the lid across the top,
+   and on the boards a folder with its papers.
+   ============================================================ */
+.oakbox{background:radial-gradient(ellipse at 50% 30%,rgba(255,220,170,0.05),rgba(0,0,0,0.25) 90%),url('../images/oakbox/oak-planks.svg') 0 0/2400px 880px repeat,#3a2818;}
+.oakbox__lid{display:flex;justify-content:center;padding:.55rem 1rem;border-bottom:1px solid #4a2e15;
+  box-shadow:0 1px 0 rgba(255,240,215,0.35) inset,0 3px 8px rgba(0,0,0,0.55);
+  background:linear-gradient(to bottom,rgba(255,248,235,0.3),rgba(255,248,235,0.06) 42%,rgba(60,30,5,0.04) 58%,rgba(60,30,5,0.2)),url('../images/oakbox/oak-h.svg') 0 50%/1280px max(120px,100%) repeat-x,linear-gradient(to bottom,#d1a26b,#b98450 60%,#a8723f);}
+.oakbox__inner{max-width:1200px;margin:0 auto;padding:3rem 1rem 3.5rem;}
+.oakbox .folder__tab{font-size:1.25rem;padding:.3rem 1.1rem;}
+.oakbox .folder__panel{padding:1.1rem;}
+.oakbox__split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:1.1rem;align-items:stretch;}
+.oakbox__split .sheet{padding:1.5rem 1.6rem;gap:.9rem;font-size:1.02rem;}
+.oakbox__split .sheet__title{font-size:1.35rem;}
+.oakbox__split .ticks{gap:.55rem;}
+.oakbox__shot{display:block;align-self:center;}
+.oakbox__shot img,.tour__shot img{display:block;width:100%;height:auto;border-radius:5px;border:1px solid #4a2e15;box-shadow:0 2px 6px rgba(0,0,0,0.35);background:#e8e8e8;}
+
+/* The walk-through (the OAK box page): the steps are a list on the folder, beside the screenshot they describe. */
+.tour{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:1.1rem;align-items:start;}
+.tour__steps{list-style:none;display:flex;flex-direction:column;gap:.35rem;counter-reset:step;}
+.tour__step{counter-increment:step;display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:4px;padding:.6rem .8rem .6rem 2.7rem;position:relative;}
+.tour__step::before{content:counter(step);position:absolute;left:.75rem;top:.65rem;width:1.4rem;height:1.4rem;border-radius:3px;display:grid;place-items:center;font-size:.8rem;font-weight:600;background:var(--manila-back);border:1px solid var(--manila-edge);color:var(--manila-ink);}
+.tour__step:hover{background:rgba(255,255,255,0.5);}
+.tour__step[aria-selected='true']{background:#fff;border-color:var(--paper-edge);box-shadow:0 1px 1px rgba(70,55,20,0.16),0 3px 8px rgba(70,55,20,0.12);}
+.tour__step[aria-selected='true']::before{content:"\2713";color:#fff;background:#3f9a57;border-color:#1b6a32;}
+.tour__step strong{display:block;font-weight:600;}
+.tour__step span{display:block;font-size:.9rem;color:var(--oak-muted);margin-top:.1rem;}
+.tour__step:focus-visible{outline:2px solid #1f6fe0;outline-offset:1px;}
+.tour__shots{min-width:0;}
+.tour__shot{margin:0;}
+/* Without script every screenshot shows, one under another; with it, only the chosen one. */
+.tour--live .tour__shot{display:none;}
+.tour--live .tour__shot.is-shown{display:block;}
+.tour__shot + .tour__shot{margin-top:1.5rem;}
+.tour--live .tour__shot + .tour__shot{margin-top:0;}
+.tour__shot figcaption{font-size:.9rem;color:var(--manila-ink);margin-top:.6rem;text-align:center;}
+
+/* The OAK box page's top: its sheet of paper. */
+.oakbox__intro{max-width:860px;margin:0 auto 1.5rem;}
+.oakbox__intro .sheet{align-items:center;text-align:center;padding:1.8rem 2rem;gap:.9rem;}
+.oakbox__intro h1{font-size:2.6rem;font-weight:600;line-height:1.1;}
+.oakbox__intro .sheet > p{font-size:1.1rem;max-width:640px;}
+.oakbox__intro .door__actions{justify-content:center;}
+.oakbox__intro .oak-button{padding:.6rem 1.3rem;font-size:1.05rem;}
+
+/* --- A heading that introduces a run of sections --- */
+.section-intro{max-width:760px;margin:0 auto;padding:4.5rem 1rem 0;text-align:center;}
+.section-intro h2{font-size:2.25rem;margin-bottom:.75rem;}
+.section-intro p{font-size:1.1rem;color:var(--color-accent-muted);}
+
+.btn-primary:hover{color:var(--color-text-invert);}
+.cta .hero-actions{margin-bottom:0;}
+.text-link{color:var(--color-primary);text-decoration:underline;text-underline-offset:2px;}
+.feature-card code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:#eef0f7;border-radius:4px;padding:.1em .35em;}
+.feature-card--step{text-align:left;}
+
+@media (max-width:900px){
+  .doors{grid-template-columns:1fr;}
+  .oakbox__split{grid-template-columns:1fr;}
+  .tour{grid-template-columns:1fr;}
+  .tour__steps{flex-direction:row;overflow-x:auto;padding-bottom:.25rem;scroll-snap-type:x proximity;}
+  .tour__steps li{flex:0 0 78%;scroll-snap-align:start;}
+  .hero--plain .hero-title__name{font-size:2.4rem;}
+  .hero--plain .hero-title__tag{font-size:1.15rem;}
+  .term{font-size:.82rem;}
+}
+
+/* The photo hero's paragraph rule (.hero p) doesn't reach into the doors. */
+.hero .sheet p,.hero .term p{font-size:inherit;color:inherit;margin:0;max-width:none;}
+.hero .sheet .sheet__title{font-size:1.2rem;}
+.hero .sheet .sheet__meta{font-size:.85rem;color:var(--oak-muted);}
+.hero .term .term__comment{color:var(--term-dim);}
+.hero .term .term__lead{font-size:1.2rem;font-weight:600;color:#fff;margin-bottom:.5rem;}
+
+/* The doors mirror each other: a bar of the same height with the name centred on it, then each door's one-line
+   pitch on the same line (the folder's tab on one side, the terminal's first line on the other). */
+.oak-box__lid,.term__bar{height:46px;box-sizing:border-box;padding-top:0;padding-bottom:0;align-items:center;}
+.term__bar{position:relative;justify-content:center;}
+.term__dots{position:absolute;left:.8rem;top:50%;transform:translateY(-50%);}
+.term__title{font-size:1rem;}
+.hero .door__lead{font-size:1.15rem;font-weight:600;line-height:1.5;}
+.hero .folder__tab.door__lead{padding:.3rem .9rem;color:var(--oak-text);}
+.hero .term .term__lead{font-size:1.15rem;margin-bottom:.6rem;}
+.term__body{padding-top:calc(.3rem + 1px);}
+.hero .folder__panel{padding-top:.9rem;}
+.hero .folder__tabs .folder__tab{margin:0;}
