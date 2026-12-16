@@ -193,14 +193,21 @@
     </div>
   </section>
 
-  <section id='oakbox' class='oakbox'>
-    <div class='oakbox__lid'><span class='plate'>OAK box</span></div>
-    <div class='oakbox__inner oakbox__inner--shot'>
-      <a class='oakbox__shot' href='oakbox/'>
+  <!-- OAK box, shown: a captioned screenshot in the site's own style, not the app's, so it can't be taken for
+       something to click through. -->
+  <section id='oakbox' class='showcase'>
+    <div class='showcase__head'>
+      <h2>What OAK box looks like</h2>
+      <p>Every step is a screen like this one: the steps down the left, the result in plain words, and the map beside it.</p>
+    </div>
+    <figure class='screenshot'>
+      <a href='oakbox/' aria-label='Take the tour of OAK box'>
+        <span class='screenshot__label'>Screenshot</span>
         <img src='images/oakbox/models.webp' alt='OAK box screenshot. Model values beside the roll&#39;s on the same sales, and every parcel mapped by value per square foot.' width='1800' height='1125' loading='lazy' decoding='async'>
       </a>
-      <a href='oakbox/' class='oak-button'>Take the tour</a>
-    </div>
+      <figcaption><strong>Step 6, Models.</strong> OAK box has valued every parcel in a sample county. The tables compare its values with the current roll's on the same sales, and the map colours each parcel by value per square foot.</figcaption>
+    </figure>
+    <a href='oakbox/' class='btn-primary'>Tour all the steps</a>
   </section>
 
   <div class='section-intro'>
