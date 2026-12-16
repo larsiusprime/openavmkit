@@ -238,10 +238,14 @@
             <figcaption><strong>Report.</strong> A plain-language summary a board member can read, ready to print or save as PDF.</figcaption>
           </figure>
         </div>
-        <div class='carousel__nav' hidden>
-          <button type='button' class='oak-button carousel__prev' aria-label='Previous screenshot'>&lsaquo;</button>
-          <span class='carousel__dots'></span>
-          <button type='button' class='oak-button carousel__next' aria-label='Next screenshot'>&rsaquo;</button>
+        <div class='carousel__bar' hidden>
+          <p class='carousel__caption' aria-live='polite'></p>
+          <div class='carousel__nav'>
+            <button type='button' class='carousel__arrow carousel__prev' aria-label='Previous screenshot'>&lsaquo;</button>
+            <span class='carousel__count' aria-hidden='true'></span>
+            <span class='carousel__dots'></span>
+            <button type='button' class='carousel__arrow carousel__next' aria-label='Next screenshot'>&rsaquo;</button>
+          </div>
         </div>
       </div>
     </div>
