@@ -349,3 +349,6 @@
 .oakbox__inner.oakbox__split{gap:1.75rem;align-items:center;padding-top:3rem;padding-bottom:3.25rem;}
 .oakbox__split .sheet__title{margin:0;line-height:1.3;}
 .oakbox__split .oakbox__shot img{box-shadow:0 10px 30px rgba(0,0,0,0.55);}
+/* Two buttons of one size, side by side. */
+.door__actions--pair{flex-wrap:nowrap;}
+.door__actions--pair .oak-button{flex:1 1 0;text-align:center;padding:.6rem 1rem;font-size:1.05rem;}
