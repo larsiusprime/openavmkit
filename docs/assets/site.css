@@ -339,26 +339,10 @@
 .carousel__bar[hidden]{display:none;}
 .carousel__caption{flex:1 1 auto;margin:0;font-size:.95rem;line-height:1.45;}
 .carousel__nav{flex:none;display:flex;align-items:center;gap:.35rem;}
-.carousel__arrow,.carousel__dot{font:inherit;cursor:pointer;color:#1c1e20;border:1px solid #9a9a9a;border-radius:4px;background:linear-gradient(to bottom,#fff,#dadada);box-shadow:inset 0 1px 0 rgba(255,255,255,0.8),0 1px 2px rgba(0,0,0,0.2);}
+.carousel__arrow{font:inherit;cursor:pointer;color:#1c1e20;border:1px solid #9a9a9a;border-radius:4px;background:linear-gradient(to bottom,#fff,#dadada);box-shadow:inset 0 1px 0 rgba(255,255,255,0.8),0 1px 2px rgba(0,0,0,0.2);}
 .carousel__arrow{width:2rem;height:2rem;padding:0;font-size:1.3rem;line-height:1;}
-.carousel__arrow:hover,.carousel__dot:hover{background:linear-gradient(to bottom,#fff,#e8e8e8);}
+.carousel__arrow:hover{background:linear-gradient(to bottom,#fff,#e8e8e8);}
 .carousel__count{min-width:3.2rem;text-align:center;font-size:.9rem;font-variant-numeric:tabular-nums;color:#565b61;}
-.carousel__dots{display:none;gap:.3rem;}
-.carousel__dot{width:1.75rem;height:1.75rem;padding:0;font-size:.85rem;font-weight:600;}
-.carousel__dot[aria-current]{color:#fff;border-color:#1f4b8e;background:linear-gradient(to bottom,#4a86d8,#2c62b4);}
-
-/* Variant B: the arrows lie on the screenshot's sides; the slip has only dots. */
-.carousel--b{position:relative;}
-.carousel--b .carousel__count{display:none;}
-.carousel--b .carousel__dots{display:flex;gap:.4rem;}
-.carousel--b .carousel__dot{width:.7rem;height:.7rem;font-size:0;border-radius:50%;border-color:#8a8a8a;background:#e3e3e3;box-shadow:none;}
-.carousel--b .carousel__dot[aria-current]{background:#2c62b4;border-color:#1f4b8e;}
-.carousel--b .carousel__arrow{position:absolute;top:var(--shot-mid,35%);transform:translateY(-50%);width:2.2rem;height:3rem;font-size:1.6rem;z-index:1;box-shadow:0 2px 8px rgba(0,0,0,0.45);}
-.carousel--b .carousel__prev{left:-.6rem;}
-.carousel--b .carousel__next{right:-.6rem;}
-/* Variant C: numbered steps, no arrows. */
-.carousel--c .carousel__count,.carousel--c .carousel__arrow{display:none;}
-.carousel--c .carousel__dots{display:flex;}
 
 /* One content width for the header, the doors and the OAK box band, so their edges line up. */
 .doors{max-width:1136px;}

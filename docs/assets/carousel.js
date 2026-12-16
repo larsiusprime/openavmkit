@@ -8,19 +8,8 @@
     var bar = root.querySelector('.carousel__bar');
     var caption = root.querySelector('.carousel__caption');
     var count = root.querySelector('.carousel__count');
-    var dots = root.querySelector('.carousel__dots');
     if (!track || slides.length < 2 || !bar) return;
 
-    var buttons = slides.map(function (slide, i) {
-      var dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = 'carousel__dot';
-      dot.textContent = i + 1;
-      dot.setAttribute('aria-label', 'Screenshot ' + (i + 1) + ' of ' + slides.length);
-      dot.addEventListener('click', function () { go(i); });
-      dots.appendChild(dot);
-      return dot;
-    });
     bar.hidden = false;
     root.classList.add('carousel--live');
 
@@ -38,9 +27,6 @@
       shown = at;
       caption.innerHTML = slides[at].querySelector('figcaption').innerHTML;
       count.textContent = (at + 1) + ' / ' + slides.length;
-      buttons.forEach(function (dot, i) {
-        if (i === at) dot.setAttribute('aria-current', 'true'); else dot.removeAttribute('aria-current');
-      });
     }
 
     root.querySelector('.carousel__prev').addEventListener('click', function () { go(current() - 1); });
