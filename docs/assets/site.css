@@ -331,3 +331,14 @@
 .term__body{padding-top:calc(.3rem + 1px);}
 .hero .folder__panel{padding-top:.9rem;}
 .hero .folder__tabs .folder__tab{margin:0;}
+
+/* The OAK box door: the brass plate is its title bar (the terminal's, mirrored), and under it one sheet of white
+   paper, inset so the oak shows all round. */
+.oak-box{--door-inset:14px;padding:0;overflow:hidden;}
+.oak-box__plate{display:flex;justify-content:center;width:100%;height:46px;box-sizing:border-box;padding:0;font-size:1.1rem;border-width:0 0 1px;border-radius:0;}
+.oak-box__plate::before{left:.9rem;}
+.oak-box__plate::after{right:.9rem;}
+.oak-box > .sheet{margin:var(--door-inset);padding:1.1rem 1.3rem 1.2rem;}
+.hero .oak-box .sheet__title{font-size:1.15rem;}
+/* The terminal's first line sits level with the sheet's: the inset, the sheet's edge, its padding. */
+.term__body{padding-top:calc(14px + 1px + 1.1rem);}
