@@ -352,3 +352,8 @@
 /* Two buttons of one size, side by side. */
 .door__actions--pair{flex-wrap:nowrap;}
 .door__actions--pair .oak-button{flex:1 1 0;text-align:center;padding:.6rem 1rem;font-size:1.05rem;}
+
+/* The OAK box page's title card: an oak box with its name on the brass, and a sheet of paper inset on the oak. */
+.oakbox__intro.oak-box{--door-inset:18px;max-width:820px;margin:0 auto 2rem;}
+.oakbox__intro .oak-box__plate{height:54px;font-size:1.5rem;line-height:1.2;}
+.oakbox__intro.oak-box > .sheet{padding:1.6rem 2rem;}
