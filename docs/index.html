@@ -4,7 +4,7 @@
   <meta charset='UTF-8'>
   <meta name='viewport' content='width=device-width, initial-scale=1.0'>
   <title>OpenAVMKit — Open Source Mass Appraisal &amp; AVM Toolkit</title>
-  <meta name="description" content="OpenAVMKit is a free, open source Python toolkit for real estate mass appraisal: build AVMs, run IAAO ratio studies, enrich parcel data, and export to GIS.">
+  <meta name="description" content="OpenAVMKit is a free, open source toolkit for real estate mass appraisal: build AVMs, run IAAO ratio studies and enrich parcel data, as a Python library or with OAK box, its no-code desktop app.">
   <!-- This page is raw HTML passed through by MkDocs, so it gets no generated
        canonical the way the Markdown pages do. Keep this in sync with site_url. -->
   <link rel="canonical" href="https://www.openavmkit.com/">
@@ -14,60 +14,110 @@
   <meta property="og:site_name" content="OpenAVMKit">
   <meta property="og:url" content="https://www.openavmkit.com/">
   <meta property="og:title" content="OpenAVMKit — Open Source Mass Appraisal &amp; AVM Toolkit">
-  <meta property="og:description" content="A free, open source Python toolkit for real estate mass appraisal: build AVMs, run IAAO ratio studies, enrich parcel data, and export to GIS.">
+  <meta property="og:description" content="Free, open source mass appraisal: build AVMs, run IAAO ratio studies and enrich parcel data, as a Python library or with OAK box, its no-code desktop app.">
   <meta property="og:image" content="https://www.openavmkit.com/images/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="OpenAVMKit — Open Source Mass Appraisal and AVM Toolkit. pip install openavmkit">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="OpenAVMKit — Open Source Mass Appraisal &amp; AVM Toolkit">
-  <meta name="twitter:description" content="A free, open source Python toolkit for real estate mass appraisal: build AVMs, run IAAO ratio studies, enrich parcel data, and export to GIS.">
+  <meta name="twitter:description" content="Free, open source mass appraisal: build AVMs, run IAAO ratio studies and enrich parcel data, as a Python library or with OAK box, its no-code desktop app.">
   <meta name="twitter:image" content="https://www.openavmkit.com/images/og-image.jpg">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "OpenAVMKit",
-    "url": "https://www.openavmkit.com/",
-    "description": "OpenAVMKit is a free, open source Python toolkit for real estate mass appraisal: build automated valuation models (AVMs), run IAAO-standard ratio and equity studies, enrich parcel data from public sources, and export to GIS and CAMA formats.",
-    "applicationCategory": "BusinessApplication",
-    "applicationSubCategory": "Computer-Assisted Mass Appraisal (CAMA)",
-    "operatingSystem": "Windows, macOS, Linux",
-    "programmingLanguage": "Python",
-    "softwareRequirements": "Python 3.11 or newer",
-    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-    "isAccessibleForFree": true,
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    },
-    "author": {
-      "@type": "Person",
-      "name": "Lars A. Doucet"
-    },
-    "codeRepository": "https://github.com/larsiusprime/openavmkit",
-    "downloadUrl": "https://pypi.org/project/openavmkit/",
-    "sameAs": [
-      "https://github.com/larsiusprime/openavmkit",
-      "https://pypi.org/project/openavmkit/"
-    ],
-    "audience": {
-      "@type": "Audience",
-      "audienceType": "Tax assessors, mass appraisal practitioners, property tax researchers"
-    },
-    "featureList": [
-      "Automated valuation models (MRA, GWR, LightGBM, XGBoost, CatBoost, layered comparable sales)",
-      "Ensemble modeling",
-      "IAAO-standard ratio studies (COD, PRD, PRB)",
-      "Horizontal equity analysis (coefficient of horizontal dispersion)",
-      "Vertical equity analysis (PRD, PRB, Vertical Equity Index)",
-      "Sales validation (deed-based multi-parcel detection and statistical outlier flagging)",
-      "Time adjustment and market indices",
-      "Explainable predictions (SHAP contributions and per-feature parameters)",
-      "Spatial data enrichment from OpenStreetMap, Overture, US Census, and USGS",
-      "Reproducible, settings-driven pipelines",
-      "GIS and CAMA-friendly exports"
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "OpenAVMKit",
+        "url": "https://www.openavmkit.com/",
+        "description": "OpenAVMKit is a free, open source Python toolkit for real estate mass appraisal: build automated valuation models (AVMs), run IAAO-standard ratio and equity studies, enrich parcel data from public sources, and export to GIS and CAMA formats.",
+        "applicationCategory": "BusinessApplication",
+        "applicationSubCategory": "Computer-Assisted Mass Appraisal (CAMA)",
+        "operatingSystem": "Windows, macOS, Linux",
+        "programmingLanguage": "Python",
+        "softwareRequirements": "Python 3.11 or newer",
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Lars A. Doucet"
+        },
+        "codeRepository": "https://github.com/larsiusprime/openavmkit",
+        "downloadUrl": "https://pypi.org/project/openavmkit/",
+        "sameAs": [
+          "https://github.com/larsiusprime/openavmkit",
+          "https://pypi.org/project/openavmkit/"
+        ],
+        "audience": {
+          "@type": "Audience",
+          "audienceType": "Tax assessors, mass appraisal practitioners, property tax researchers"
+        },
+        "featureList": [
+          "Automated valuation models (MRA, GWR, LightGBM, XGBoost, CatBoost, layered comparable sales)",
+          "Ensemble modeling",
+          "IAAO-standard ratio studies (COD, PRD, PRB)",
+          "Horizontal equity analysis (coefficient of horizontal dispersion)",
+          "Vertical equity analysis (PRD, PRB, Vertical Equity Index)",
+          "Sales validation (deed-based multi-parcel detection and statistical outlier flagging)",
+          "Time adjustment and market indices",
+          "Explainable predictions (SHAP contributions and per-feature parameters)",
+          "Spatial data enrichment from OpenStreetMap, Overture, US Census, and USGS",
+          "Reproducible, settings-driven pipelines",
+          "GIS and CAMA-friendly exports"
+        ],
+        "@id": "https://www.openavmkit.com/#library"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://www.openavmkit.com/oakbox/#app",
+        "name": "OAK box",
+        "alternateName": "OAKbox",
+        "url": "https://www.openavmkit.com/oakbox/",
+        "description": "OAK box is a free, open source desktop app that runs OpenAVMKit without code. Give it a jurisdiction's parcel and sales files and work through a mass appraisal step by step: bring the data in, sort parcels into model groups, check the sales, run a ratio study of the existing roll, build models, value every parcel and print a report. Data stays on the user's own computer.",
+        "applicationCategory": "BusinessApplication",
+        "applicationSubCategory": "Computer-Assisted Mass Appraisal (CAMA)",
+        "operatingSystem": "Windows 10, Windows 11",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Lars A. Doucet"
+        },
+        "downloadUrl": "https://github.com/larsiusprime/oakbox/releases",
+        "installUrl": "https://www.openavmkit.com/oakbox/",
+        "codeRepository": "https://github.com/larsiusprime/oakbox",
+        "sameAs": [
+          "https://github.com/larsiusprime/oakbox"
+        ],
+        "isBasedOn": {
+          "@id": "https://www.openavmkit.com/#library"
+        },
+        "audience": {
+          "@type": "Audience",
+          "audienceType": "Tax assessors, mass appraisal practitioners, property tax researchers"
+        },
+        "featureList": [
+          "No code: a step-by-step desktop workflow",
+          "Import wizard for parcel and sales files",
+          "Model groups defined by plain rules, shown on a parcel map",
+          "Sales checks with the reason each sale was set aside",
+          "Ratio study of the values already on the roll",
+          "Models compared side by side, and every parcel valued",
+          "Printable plain-language report",
+          "Settings and results can be exported and shared"
+        ]
+      }
     ]
   }
   </script>
