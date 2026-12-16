@@ -176,16 +176,16 @@
           <p class='term__comment'># own code, driven by one settings file you can</p>
           <p class='term__comment'># hand to anyone.</p>
           <div class='term__line term__line--copy'><span class='term__prompt'>$</span> <code id='install-cmd'>pip install openavmkit</code><button class='install__copy' type='button' data-copy='install-cmd'>copy</button></div>
-          <div class='term__line'><span class='term__prompt'>$</span> python</div>
-          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> <span class='tk-k'>from</span> openavmkit.pipeline <span class='tk-k'>import</span> *</div>
-          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> settings = load_settings()</div>
-          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> try_models(sales_univ_pair, settings)</div>
-          <div class='term__line term__comment'># LightGBM, MRA, GWR, XGBoost, CatBoost, ensembles</div>
-          <div class='term__line'><span class='term__prompt'>&gt;&gt;&gt;</span> <span class='term__cursor' aria-hidden='true'></span></div>
+          <dl class='term__steps'>
+            <dt>assemble</dt><dd>your parcels and sales, plus public data</dd>
+            <dt>clean</dt><dd>fill gaps and vet every sale</dd>
+            <dt>model</dt><dd>LightGBM, MRA, GWR, XGBoost, CatBoost</dd>
+            <dt>report</dt><dd>ratio studies and equity checks</dd>
+          </dl>
           <div class='door__actions'>
-            <a href="docs/getting_started/" class="term-button">./get-started</a>
-            <a href="docs/" class="term-button">./docs</a>
-            <a href="https://github.com/larsiusprime/openavmkit" class="term-button">./github</a>
+            <a href="docs/getting_started/" class="term-button term-button--primary">Get started</a>
+            <a href="docs/" class="term-button">Read the docs</a>
+            <a href="https://github.com/larsiusprime/openavmkit" class="term-button">GitHub</a>
           </div>
         </div>
       </div>
