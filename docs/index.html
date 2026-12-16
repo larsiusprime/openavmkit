@@ -193,21 +193,28 @@
     </div>
   </section>
 
-  <!-- OAK box, shown: a captioned screenshot in the site's own style, not the app's, so it can't be taken for
-       something to click through. -->
-  <section id='oakbox' class='showcase'>
-    <div class='showcase__head'>
-      <h2>What OAK box looks like</h2>
-      <p>Every step is a screen like this one: the steps down the left, the result in plain words, and the map beside it.</p>
-    </div>
-    <figure class='screenshot'>
-      <a href='oakbox/' aria-label='Take the tour of OAK box'>
-        <span class='screenshot__label'>Screenshot</span>
+  <section id='oakbox' class='oakbox'>
+    <div class='oakbox__lid'><span class='plate'>OAK box</span></div>
+    <div class='oakbox__inner oakbox__split'>
+      <div class='sheet'>
+        <h2 class='sheet__title'>A desktop app for assessors.</h2>
+        <p>It takes a county's parcel and sales files through OpenAVMKit one step at a time, and explains each result in plain words.</p>
+        <ul class='ticks'>
+          <li><strong>No Python, no notebooks.</strong> One installer, no admin rights.</li>
+          <li><strong>Your files stay on your PC.</strong> Nothing is uploaded.</li>
+          <li><strong>Every decision shown.</strong> What each step kept, what it dropped, and why.</li>
+          <li><strong>The same engine.</strong> Results can be checked in code.</li>
+        </ul>
+        <div class='door__actions'>
+          <a href='https://github.com/larsiusprime/oakbox/releases' class='oak-button oak-button--primary' data-oakbox-download>Download for Windows</a>
+          <a href='oakbox/' class='oak-button'>Take the tour</a>
+        </div>
+        <p class='sheet__meta'><span data-oakbox-version>Early preview</span> &middot; Windows 10 and 11, 64-bit &middot; free and open source</p>
+      </div>
+      <a class='oakbox__shot' href='oakbox/'>
         <img src='images/oakbox/models.webp' alt='OAK box screenshot. Model values beside the roll&#39;s on the same sales, and every parcel mapped by value per square foot.' width='1800' height='1125' loading='lazy' decoding='async'>
       </a>
-      <figcaption><strong>Step 6, Models.</strong> OAK box has valued every parcel in a sample county. The tables compare its values with the current roll's on the same sales, and the map colours each parcel by value per square foot.</figcaption>
-    </figure>
-    <a href='oakbox/' class='btn-primary'>Tour all the steps</a>
+    </div>
   </section>
 
   <div class='section-intro'>
