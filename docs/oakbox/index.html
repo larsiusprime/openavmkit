@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>Install OAK box — OpenAVMKit as a Desktop App</title>
+  <meta name='description' content='OAK box is OpenAVMKit in a desktop app: bring in a county&#39;s parcel and sales files, check the sales and the roll, build models and value every parcel, with no Python needed. Free and open source. For Windows now, with Mac and Linux coming soon.'>
+  <link rel='canonical' href='https://www.openavmkit.com/oakbox/'>
+  <link rel='icon' href='/images/favicon.ico'>
+  <meta property='og:type' content='website'>
+  <meta property='og:site_name' content='OpenAVMKit'>
+  <meta property='og:url' content='https://www.openavmkit.com/oakbox/'>
+  <meta property='og:title' content='OAK box — OpenAVMKit as a Desktop App for Assessors'>
+  <meta property='og:description' content='Bring in your parcel and sales files and work through a valuation step by step. No Python needed.'>
+  <meta property='og:image' content='https://www.openavmkit.com/images/oakbox-og.jpg'>
+  <meta property='og:image:width' content='1200'>
+  <meta property='og:image:height' content='630'>
+  <meta property='og:image:alt' content='OAK box: OpenAVMKit-in-a-box. Free, open source mass appraisal as a desktop app, shown beside a chart of assessment ratios across price levels.'>
+  <meta name='twitter:card' content='summary_large_image'>
+  <meta name='twitter:title' content='OAK box — OpenAVMKit as a Desktop App for Assessors'>
+  <meta name='twitter:description' content='Bring in your parcel and sales files and work through a valuation step by step. No Python needed.'>
+  <meta name='twitter:image' content='https://www.openavmkit.com/images/oakbox-og.jpg'>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": "https://www.openavmkit.com/oakbox/#app",
+    "name": "OAK box",
+    "alternateName": "OAKbox",
+    "url": "https://www.openavmkit.com/oakbox/",
+    "description": "OAK box is a free, open source desktop app that runs OpenAVMKit without code. Give it a jurisdiction's parcel and sales files and work through a mass appraisal step by step: bring the data in, sort parcels into model groups, check the sales, run a ratio study of the existing roll, build models, value every parcel and print a report. Data stays on the user's own computer.",
+    "applicationCategory": "BusinessApplication",
+    "applicationSubCategory": "Computer-Assisted Mass Appraisal (CAMA)",
+    "operatingSystem": "Windows 10, Windows 11",
+    "license": "https://opensource.org/licenses/MIT",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Lars A. Doucet"
+    },
+    "downloadUrl": "https://github.com/larsiusprime/oakbox/releases",
+    "installUrl": "https://www.openavmkit.com/oakbox/",
+    "codeRepository": "https://github.com/larsiusprime/oakbox",
+    "sameAs": [
+      "https://github.com/larsiusprime/oakbox"
+    ],
+    "audience": {
+      "@type": "Audience",
+      "audienceType": "Tax assessors, mass appraisal practitioners, property tax researchers"
+    },
+    "featureList": [
+      "No code: a step-by-step desktop workflow",
+      "Import wizard for parcel and sales files",
+      "Model groups defined by plain rules, shown on a parcel map",
+      "Sales checks with the reason each sale was set aside",
+      "Ratio study of the values already on the roll",
+      "Models compared side by side, and every parcel valued",
+      "Printable plain-language report",
+      "Settings and results can be exported and shared"
+    ],
+    "isBasedOn": {
+      "@type": "SoftwareApplication",
+      "name": "OpenAVMKit",
+      "url": "https://www.openavmkit.com/"
+    }
+  }
+  </script>
+  <link rel='preconnect' href='https://fonts.gstatic.com'>
+  <link href='https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=DM+Sans:wght@400;500;700&display=swap' rel='stylesheet'>
+  <link rel='stylesheet' href='../assets/site.css'>
+</head>
+<body>
+  <header>
+    <div class='nav-container'>
+      <a href="/" class="brand" aria-label="OpenAVMKit home">
+        <svg class="brand__icon" viewBox="0 0 512 512" aria-hidden="true">
+					<defs>
+					<g id="Layer0_0_MEMBER_0_FILL">
+					<path stroke="none" d="
+					M 84.8 48.4
+					L 100 48.4 51.6 0.65
+					Q 50.95 0 50 0 49.05 0 48.4 0.65
+					L 0 48.4 5.75 48.4
+					Q 6.05 48.4 6.4 48.4
+					L 15.2 48.4 15.2 92.45
+					Q 15.2 93.4 15.9 94.1 16.6 94.75 17.55 94.75
+					L 82.45 94.75
+					Q 83.4 94.75 84.1 94.1 84.8 93.4 84.8 92.45
+					L 84.8 48.4
+					M 88.7 43.75
+					L 82.45 43.75
+					Q 81.5 43.75 80.85 44.45 80.15 45.1 80.15 46.05
+					L 80.15 90.1 19.85 90.1 19.85 46.05
+					Q 19.85 45.1 19.2 44.45 18.5 43.75 17.55 43.75
+					L 11.3 43.75 50 5.55 88.7 43.75
+					M 53.6 62.55
+					L 44.05 62.55 44.05 83.7 53.6 83.7 53.6 62.55
+					M 70.65 57.75
+					L 61.2 57.75 61.2 83.65 70.65 83.65 70.65 57.75
+					M 36.75 68.15
+					L 27.4 68.15 27.4 83.7 36.75 83.7 36.75 68.15
+					M 57.1 32.65
+					Q 57 32.65 56.9 32.7
+					L 54.85 32.8 59.85 38.45
+					Q 57.95 40.15 56.1 41.9 55.55 42.4 54.95 42.95 54.85 43.05 54.75 43.15 50.65 47.1 48.6 49 48.25 48.6 47.9 48.25
+					L 42.15 42.75
+					Q 41.6 42.25 41.4 42.2 40.5 42 39.7 42.6 38.35 43.65 37.05 44.9 35.2 46.6 33.4 48.4
+					L 33.5 48.4
+					Q 32.75 49.1 32.05 49.75 31.5 50.25 30.95 50.75 29.65 51.85 28.5 53
+					L 26.75 54.9
+					Q 26.1 56.3 27.4 57.5 28.75 58.65 29.65 58.4 30.6 58.05 31.25 57.45 31.85 56.8 31.95 56.75 33.4 55.3 34.9 53.9 35.45 53.4 36.05 52.9 38.2 50.85 40.3 48.8 40.4 48.75 40.45 48.7
+					L 48.2 55.85
+					Q 48.5 56.05 48.85 56.15 49.2 56.2 49.6 56.2 50.45 56.05 51.05 55.55 51.15 55.45 51.25 55.35 52.45 54.15 53.65 53.1 55.2 51.7 58.75 48.35 59.4 47.7 60.1 47.1 62.05 45.3 64.05 43.6 64.1 43.5 64.2 43.45
+					L 69.35 49.3 71.85 32 57.1 32.65 Z"/>
+					</g>
+					</defs>
+					<g transform="matrix( 1, 0, 0, 1, 0,2.65) ">
+					<use xlink:href="#Layer0_0_MEMBER_0_FILL"/>
+					</g>
+        </svg>
+        <span class="brand__name">OpenAVMKit</span>
+      </a>
+      <nav>
+        <ul>
+          <li><a href='/'>Home</a></li>
+          <li><a href='/docs/'>Docs</a></li>
+          <li><a href='https://discord.gg/4fCkSCPPJD'>Discord</a></li>
+          <li><a href='https://www.github.com/larsiusprime/openavmkit'>Source</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class='section-intro section-intro--top'>
+    <h1>Install OAK box</h1>
+    <p>OpenAVMKit as a desktop app, for Windows 10 and 11. Mac and Linux versions are coming soon. No Python or notebooks needed.</p>
+    <p class='section-intro__actions'><a href='https://github.com/larsiusprime/oakbox/releases' class='btn-primary' data-oakbox-download>Download for Windows</a></p>
+    <p class='section-intro__meta'><span data-oakbox-version>Early preview</span> &middot; free and open source</p>
+  </div>
+
+  <section id='install' class='section'>
+    <div class='section-content section-content--wide'>
+      <div class='features-grid'>
+        <div class='feature-card feature-card--step'>
+          <h3>1. Download</h3>
+          <p>Get <a class='text-link' href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-installer>the installer</a> from the latest release. No installer allowed? The <a class='text-link' href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-portable>portable zip</a> is the same app: unzip it to a short path such as <code>C:\oak</code>.</p>
+        </div>
+        <div class='feature-card feature-card--step'>
+          <h3>2. Run it</h3>
+          <p>It installs for you alone, with no admin rights. This preview isn't signed yet: if Windows says "Windows protected your PC", choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        </div>
+        <div class='feature-card feature-card--step'>
+          <h3>3. Start a project</h3>
+          <p>Open OAK box and click <strong>New project</strong>. To try it first, use the <a class='text-link' href='https://github.com/larsiusprime/oakbox/tree/main/sample'>sample county</a>: 9,400 parcels around downtown Greensboro, NC.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class='section'>
+    <div class='section-content section-content--wide'>
+      <h2>Good to know</h2>
+      <div class='features-grid'>
+        <div class='feature-card'>
+          <h3>Your files stay on your PC</h3>
+          <p>Parcel and sales data are read where they are, and nothing is uploaded. Your projects, in <code>Documents\OAK box</code>, are never touched by installing, updating or uninstalling.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Every decision shown</h3>
+          <p>Each step says what it kept, what it dropped and why, before you move on.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Model engines</h3>
+          <p>LightGBM and the linear models come with it. XGBoost and CatBoost are optional downloads of about 100 MB each: tick them in the installer, or add them later under <strong>Help &rsaquo; Model engines</strong>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Mac and Linux: coming soon</h3>
+          <p>Downloads for Mac and Linux are on the way. Until then, Linux users can run it from source: see <a class='text-link' href='https://github.com/larsiusprime/oakbox/blob/main/docs/RUNNING.md'>Running OAK box</a>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>An early preview</h3>
+          <p>It's young, and your reports shape it. Tell us what broke or confused you on <a class='text-link' href='https://discord.gg/4fCkSCPPJD'>Discord</a> or the <a class='text-link' href='https://github.com/larsiusprime/oakbox/issues'>issue tracker</a>.</p>
+        </div>
+        <div class='feature-card'>
+          <h3>Free and open</h3>
+          <p>OAK box is MIT licensed. Every model and study is <a class='text-link' href='/'>OpenAVMKit's own</a>, which is dual-licensed: AGPLv3, or commercial if you need it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class='cta'>
+    <h2>Try it on your county</h2>
+    <p>Download OAK box, or ask a question first.</p>
+    <div class='hero-actions'>
+      <a href='https://github.com/larsiusprime/oakbox/releases' class='btn-primary' data-oakbox-download>Download OAK box</a>
+      <a href='https://discord.gg/4fCkSCPPJD' class='btn-ghost'>Join the Discord</a>
+    </div>
+  </section>
+
+  <footer>
+    <div class='footer-container'>
+      <div class='footer-column'>
+        <h4>Documentation</h4>
+        <ul>
+          <li><a href='/docs/'>Docs home</a></li>
+          <li><a href='/docs/getting_started/'>Getting started</a></li>
+          <li><a href='/docs/tutorial/'>Tutorial</a></li>
+          <li><a href='/api/'>API reference</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>OAK box</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/oakbox/releases' data-oakbox-release>Download</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/tree/main/sample'>Sample data</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox'>Source on GitHub</a></li>
+          <li><a href='https://github.com/larsiusprime/oakbox/issues'>Issue tracker</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>Project</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/openavmkit'>Source on GitHub</a></li>
+          <li><a href='https://pypi.org/project/openavmkit/'>Package on PyPI</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/changelog.md'>Changelog</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/CONTRIBUTING.md'>Contributing</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>Community</h4>
+        <ul>
+          <li><a href='https://discord.gg/4fCkSCPPJD'>Discord</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/issues'>Issue tracker</a></li>
+          <li><a href='https://www.iaao.org'>IAAO</a></li>
+        </ul>
+      </div>
+      <div class='footer-column'>
+        <h4>License</h4>
+        <ul>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/LICENSE'>AGPLv3 or commercial</a></li>
+          <li><a href='https://github.com/larsiusprime/openavmkit/blob/master/LICENSE-PHILOSOPHY.md'>Why dual-licensed</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class='footer-bottom'>
+      <p>A project of the <a href='https://landeconomics.org/'>Center for Land Economics</a>.</p>
+      <p>&copy; <span id='year'></span> Lars A. Doucet. Free and open source software, dual-licensed under the <a href='https://www.gnu.org/licenses/agpl-3.0.html'>GNU AGPLv3</a> and a commercial license.</p>
+    </div>
+  </footer>
+
+  <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
+  <script src='../assets/oakbox-release.js' defer></script>
+</body>
+</html>

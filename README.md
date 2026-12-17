@@ -6,6 +6,8 @@
 
 OpenAVMKit is a python library for real estate mass appraisal. It includes modules for data cleaning, data enrichment, modeling, and statistical evaluation of predictive models. It also includes Jupyter notebooks that model typical workflows.
 
+Prefer not to write code? [OAK box](https://www.openavmkit.com/oakbox/) is a free desktop app that runs OpenAVMKit step by step, with no Python needed. It is an early preview for Windows, with Mac and Linux coming soon ([source](https://github.com/larsiusprime/oakbox)).
+
 See the [Changelog](changelog.md)
 
 # Table of Contents

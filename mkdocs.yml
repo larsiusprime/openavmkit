@@ -6,6 +6,10 @@ site_description: Free and open source AVM (Automated Valuation Model) for real 
 site_url: https://www.openavmkit.com/
 repo_url: https://github.com/larsiusprime/openavmkit
 
+# Adds the hand-written HTML pages (the home page, /oakbox/) to sitemap.xml.
+hooks:
+  - mkdocs_hooks.py
+
 theme:
   name: material
   logo: assets/images/logo.svg

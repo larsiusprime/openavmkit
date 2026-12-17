@@ -8,6 +8,17 @@ Most users run the bundled Jupyter pipeline notebooks against one jurisdiction's
 
 What distinguishes it from commercial CAMA software: the algorithms are open and auditable, a run can be independently re-executed by an oversight body or an opposing party in an appeal, and there are no licensing costs. It is a modeling and analysis toolkit, not a tax-roll, billing, or appeals-workflow system.
 
+## OAK box (desktop app)
+
+OAK box is a free, open source desktop app that runs OpenAVMKit without code. It is for assessors and researchers who want the same pipeline without Python or notebooks. The user gives it a jurisdiction's parcel and sales files and works through the steps on screen: bring the data in, sort parcels into model groups, check the sales, run a ratio study of the values already on the roll, build models, value every parcel, and print a report. Each step shows what it kept, what it dropped, and why. Data stays on the user's own computer. It runs the OpenAVMKit library underneath, and its settings and results can be exported and shared.
+
+It is an early preview. Windows 10 and 11 only for now; Mac and Linux versions are coming soon. MIT licensed.
+
+- [Install OAK box](https://www.openavmkit.com/oakbox/): download, the three install steps, and things to know.
+- [Releases](https://github.com/larsiusprime/oakbox/releases): the Windows installer and a portable zip.
+- [Source code](https://github.com/larsiusprime/oakbox): GitHub repository, with sample data.
+- [Running OAK box](https://github.com/larsiusprime/oakbox/blob/main/docs/RUNNING.md): running from a bundle or from source.
+
 ## Docs
 
 - [Getting Started](https://www.openavmkit.com/docs/getting_started/): installing from PyPI or Git, running the tests, and a smoke test against sample data.
