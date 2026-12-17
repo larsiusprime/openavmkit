@@ -3,8 +3,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
 ### ⚠️ Behavior changes
 
+- **`openavmkit.benchmark` is gone: import `openavmkit.model_runner`.** The module was renamed in 0.7.0, which kept the old name as a shim that warned it would be removed in 0.8.0. `import openavmkit.benchmark` now raises `ModuleNotFoundError`; the functions are unchanged under `openavmkit.model_runner`.
 - **CatBoost is faster: it uses the cores parallel folds leave idle, and its depth is searched up to 8, not 10.** With folds run in parallel, each fold's CatBoost ran on one thread (19 of 24 threads idle on an assessor's computer), at 25-45 s a tuning trial on a 500-sale group. It now gets the fold's share of the cores (`cores // cv_max_workers`, for its tuning and its fit); CatBoost's results are identical at any thread count. Depth 9-10 trials were the slowest and didn't score better, so the search stops at 8: CatBoost picks from a smaller space, and its saved params and resume journals are re-tuned once (only CatBoost's). On OAK box's 5,000-parcel test county (2 threads a fold): a Try them run 190 s → 119 s, CatBoost's slowest trial 9.2 s → 3.2 s.
 - **CatBoost has a `categories` setting, and on Windows it one-hot encodes categories by default: about 15x faster there.** On Windows CatBoost's own encoding of categories (CTRs) costs a flat ~20 ms every boosting round whatever the data (about 1.5 ms on Linux; the same in CatBoost 1.2.8 and 1.2.10, at any thread count, with any CTR setting), so a 600-sale tuning trial took 30-50 s. A CatBoost model entry's new `categories` is `"auto"` (the default: `"one_hot"` on Windows, `"catboost"` elsewhere), `"one_hot"` (up to 255 values; more keeps CTRs) or `"catboost"`. One-hot is a little less accurate (MAPE 0.0729 → 0.0774 on a synthetic 60-value neighbourhood); contributions and SHAP keep one column per variable. **Don't set `"catboost"` on Windows unless you're prepared for a very long run.** The choice is in CatBoost's tuning fingerprint, so Windows re-tunes CatBoost once. See [CatBoost's categories](docs/docs/models_reference.md#catboosts-categories-categories).
 

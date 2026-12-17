@@ -16,9 +16,9 @@ History
 -------
 Formerly named ``openavmkit.benchmark``; renamed to ``openavmkit.model_runner``
 because the module orchestrates the whole model run, not only the benchmark
-comparison (and to avoid confusion with the research ``benchmark/`` harness). A
-deprecating compatibility shim remains at ``openavmkit.benchmark`` and is slated
-for removal in the 0.8.0 release.
+comparison (and to avoid confusion with the research ``benchmark/`` harness). The
+deprecating compatibility shim at ``openavmkit.benchmark`` shipped in 0.7.0 and
+was removed in 0.8.0.
 
 Notes
 -----
