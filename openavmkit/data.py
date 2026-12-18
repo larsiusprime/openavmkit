@@ -3103,12 +3103,11 @@ def _do_enrich_year_built(
 
         # Guard the year-built side too, exactly as the non-sales branch does: a
         # year_built of 0 (a common assessor placeholder) against a valid sale year
-        # otherwise yields a ~2000-year-old building.
+        # otherwise yields a ~2000-year-old building. A *missing* year built (or sale
+        # year) stays blank instead, so hydration can fill the age from the universe:
+        # a 0 there would read as a brand-new building and block that fill.
         df.loc[
-            df["sale_year"].isna()
-            | df["sale_year"].le(0)
-            | df[col].isna()
-            | df[col].le(0),
+            df["sale_year"].le(0) | df[col].le(0),
             new_col,
         ] = 0
     return df
