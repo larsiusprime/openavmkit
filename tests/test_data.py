@@ -760,7 +760,10 @@ def test_sale_age_guards_invalid_year_built():
 		"sale_year": [2020, 2020, 2020, 2020]
 	})
 	out = _do_enrich_year_built(df, "bldg_year_built", "bldg_age_years", val_date, True)
-	assert out["bldg_age_years"].tolist() == [30, 0, 0, 0]
+	# a missing year built stays blank so hydration can fill it from the universe
+	ages = out.set_index("key")["bldg_age_years"]
+	assert ages[["ok", "zero", "negative"]].tolist() == [30, 0, 0]
+	assert pd.isna(ages["null"])
 	assert out["bldg_age_years"].max() < 500
 
 
@@ -2255,3 +2258,23 @@ def test_boolify_warns_about_na_handling_only_when_something_is_missing():
 		out = _boolify_column_in_df(pd.DataFrame({"vacant_sale": [True, None]}), "vacant_sale")
 	assert out["vacant_sale"].tolist() == [True, False]
 	assert [c for c in caught if "NA handling" in str(c.message)]
+
+
+def test_enrich_year_built_sales_missing_year_built_stays_blank_for_hydration():
+	# A sale with no year built of its own must keep a blank age, so hydration can
+	# fill it from the universe; a 0 here would read as a brand-new building.
+	df = pd.DataFrame({
+		"key": ["a", "b", "c"],
+		"sale_year": [2023, 2023, 2023],
+		"bldg_year_built": [1950, np.nan, 0],
+	})
+	out = _do_enrich_year_built(df, "bldg_year_built", "bldg_age_years",
+	                            pd.to_datetime("2025-01-01"), True)
+	assert out.loc[0, "bldg_age_years"] == 73
+	assert pd.isna(out.loc[1, "bldg_age_years"])
+	assert out.loc[2, "bldg_age_years"] == 0
+
+	univ = pd.DataFrame({"key": ["a", "b", "c"], "bldg_year_built": [1950, 1960, 0],
+	                     "bldg_age_years": [75, 65, 0]})
+	hyd = get_hydrated_sales_from_sup(SalesUniversePair(out.drop(columns="bldg_year_built"), univ))
+	assert hyd.set_index("key").loc["b", "bldg_age_years"] == 65
