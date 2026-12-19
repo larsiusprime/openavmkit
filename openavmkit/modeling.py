@@ -1965,6 +1965,44 @@ def safe_predict(callable, X: Any, params: Dict[str, Any] = None) -> np.ndarray:
     return callable(X, **params)
 
 
+def _training_range(X: pd.DataFrame) -> dict[str, tuple[float, float]]:
+    """Each numeric variable's lowest and highest value in a model's training data (not the
+    intercept's constant column)."""
+    num = X.select_dtypes("number")
+    out = {}
+    for c in num.columns:
+        if c == "const":
+            continue
+        lo, hi = num[c].min(), num[c].max()
+        if pd.notna(lo) and pd.notna(hi):
+            out[c] = (float(lo), float(hi))
+    return out
+
+
+def _clamp_to_training_range(
+    ds: DataSplit, bounds: dict[str, tuple[float, float]] | None
+) -> None:
+    """Cap each variable in the test, sales and universe tables at the range the model was fit
+    on, so a parcel far outside every sale (a building bigger than any that sold) isn't valued
+    by extending the fitted line past its data; in a log model that grows exponentially. The
+    capped tables replace the DataSplit's own, so the written contributions add up to the
+    predictions."""
+    if not bounds:
+        return
+    for name in ("X_test", "X_sales", "X_univ"):
+        X = getattr(ds, name, None)
+        if X is None:
+            continue
+        cols = [c for c in bounds if c in X.columns and pd.api.types.is_numeric_dtype(X[c])]
+        if not cols:
+            continue
+        lo = pd.Series({c: bounds[c][0] for c in cols})
+        hi = pd.Series({c: bounds[c][1] for c in cols})
+        X = X.copy()
+        X[cols] = X[cols].astype(float).clip(lower=lo, upper=hi, axis=1)
+        setattr(ds, name, X)
+
+
 def predict_mra(
     ds: DataSplit, model: MRAModel, timing: TimingData, verbose: bool = False
 ) -> SingleModelResults:
@@ -1988,6 +2026,7 @@ def predict_mra(
         Container with predictions and associated performance metrics.
     """
     fitted_model: RegressionResults = model.fitted_model
+    _clamp_to_training_range(ds, getattr(model, "bounds", None))
 
     # predict on test set:
     timing.start("predict_test")
@@ -2039,6 +2078,7 @@ def run_mra(
     verbose: bool = False,
     model: MRAModel | None = None,
     log: bool = False,
+    clamp: bool = False,
 ) -> SingleModelResults:
     """
     Train an MRA model and return its prediction results.
@@ -2059,6 +2099,9 @@ def run_mra(
         from extrapolating negative values for expensive/atypical parcels. The model's output is
         always in price space, so nothing downstream (metrics, ensemble) needs to know. Defaults
         to False.
+    clamp : bool, optional
+        If True, cap each variable at the range seen in training before predicting, so the
+        model doesn't extrapolate past its data. Defaults to False.
 
     Returns
     -------
@@ -2108,7 +2151,8 @@ def run_mra(
             y_fit = pd.Series(np.log(y_arr), index=ds.y_train.index)
         linear_model = sm.OLS(y_fit, ds.X_train)
         fitted_model = linear_model.fit()
-        model = MRAModel(fitted_model, intercept, log=log)
+        bounds = _training_range(ds.X_train) if clamp else None
+        model = MRAModel(fitted_model, intercept, log=log, bounds=bounds)
     timing.stop("train")
 
     return predict_mra(ds, model, timing, verbose)
@@ -2123,6 +2167,7 @@ def run_multi_mra(
     verbose: bool = False,
     min_sample_size: int = 15,
     log: bool = False,
+    clamp: bool = False,
 ) -> SingleModelResults:
     """
     Train a hierarchical Multi-MRA model and return its prediction results.
@@ -2146,6 +2191,11 @@ def run_multi_mra(
         Minimum number of observations required to fit a local OLS model
         for a specific (location_field, location_value) combination.
         Defaults to 15.
+    log : bool, optional
+        If True, fit on the natural log of the target (see ``run_mra``). Defaults to False.
+    clamp : bool, optional
+        If True, cap each variable at the range seen in training before predicting, so the
+        model doesn't extrapolate past its data. Defaults to False.
     
     Returns
     -------
@@ -2161,6 +2211,7 @@ def run_multi_mra(
         intercept=intercept,
         verbose=verbose,
         log=log,
+        clamp=clamp,
     )
     return predict_multi_mra(ds_prepped, multi_model, timing, verbose=verbose)
 
@@ -2173,6 +2224,7 @@ def _run_multi_mra(
     intercept: bool = True,
     verbose: bool = False,
     log: bool = False,
+    clamp: bool = False,
 ) -> tuple[DataSplit, MultiMRAModel, TimingData]:
     """
     Internal training routine for Multi-MRA.
@@ -2411,6 +2463,7 @@ def _run_multi_mra(
         intercept=intercept,
         location_fields=location_fields,
         log=log,
+        bounds=_training_range(X_train) if clamp else None,
     )
 
     return ds_prepped, multi_model, timing
@@ -2555,6 +2608,8 @@ def predict_multi_mra(
     # ------------------------------------------------------------------
     # Predict for each split
     # ------------------------------------------------------------------
+
+    _clamp_to_training_range(ds, getattr(multi_model, "bounds", None))
 
     # TEST
     timing.start("predict_test")

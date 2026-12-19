@@ -1528,6 +1528,27 @@ The `mra` / `multi_mra` entries above carry no `ind_vars`, so they inherit the g
 
 None of this affects the model's predictions, the benchmark metrics, the ratio study, or the published `market_value` — those are all price-space and consume neither contributions nor params.
 
+### `clamp` — don't extrapolate past the training data (per-model)
+
+A linear model values a parcel by extending its fitted line, and nothing stops it going far past the sales it was fit on. A parcel unlike any sale (a building 20 times bigger than any that sold, a land area entered in the wrong unit) gets a value from where the line goes, not from any evidence; with `"log": true` that grows **exponentially**: values around $10^15 to $10^18 on real county data, which a median ensemble passes on whenever two of its three members are linear models that both blew up. Setting `"clamp": true` on the model's entry caps each numeric variable at the lowest and highest value it had in that model's training data before predicting, so such a parcel is valued as the most extreme sale like it.
+
+- **Source** — `_training_range` / `_clamp_to_training_range` in [openavmkit/modeling.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/modeling.py), via `entry.get("clamp")` in `run_one_model`. The ranges are kept on the fitted `MRAModel` / `MultiMRAModel` (`bounds`).
+- **Scope** — read **only** by `mra` and `multi_mra`; off by default, so existing settings value exactly as before. Parcels inside the training range get the same value either way. The capped tables replace the model's test, sales and universe tables, so its written contributions still add up to its predictions. Multi-MRA caps at the range of all its training sales, not each location's.
+- **What it doesn't do** — it doesn't tell you the parcel is unusual: a capped value is a floor or ceiling, not an estimate. Look at the parcels it applies to (a variable beyond the largest sale's) and value them another way if they matter.
+
+```json
+{
+  "modeling": {
+    "models": {
+      "main": {
+        "mra":       { "log": true, "clamp": true },
+        "multi_mra": { "log": true, "clamp": true }
+      }
+    }
+  }
+}
+```
+
 ### Train / test split rules
 
 > **Note:** By default (`modeling.instructions.cv_folds = 5`) models are evaluated with **nested cross-validation** — see the [Cross-validation](#cross-validation-nested-holdout) section below. This single-split path applies only when `cv_folds <= 1` (and always for the user-provided `test_keys_file` assessor case). The stratification rules described here are still used to build the CV folds, so they remain relevant either way.
