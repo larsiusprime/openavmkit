@@ -597,6 +597,7 @@ class MultiMRAModel:
         location_fields: list[str],
         log: bool = False,
         bounds: dict[str, tuple[float, float]] | None = None,
+        local_bounds: dict[str, dict[str, dict[str, tuple[float, float]]]] | None = None,
     ):
         """
         Parameters
@@ -618,6 +619,10 @@ class MultiMRAModel:
         bounds : dict[str, tuple[float, float]] or None
             When set (``clamp``), each numeric variable's lowest and highest value in the
             training data. ``predict_multi_mra`` caps values outside that range before predicting.
+        local_bounds : dict or None
+            When set (``clamp``), the same ranges for each location's own regression:
+            location field -> location value -> variable -> (lowest, highest). A parcel valued
+            by a location's regression is capped at that location's range.
         """
         self.coef_map = coef_map
         self.global_coef = global_coef
@@ -626,6 +631,7 @@ class MultiMRAModel:
         self.location_fields = location_fields
         self.log = log
         self.bounds = bounds
+        self.local_bounds = local_bounds
        
 # Multi-MRA optimization:
 

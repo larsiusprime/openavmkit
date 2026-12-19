@@ -1979,6 +1979,17 @@ def _training_range(X: pd.DataFrame) -> dict[str, tuple[float, float]]:
     return out
 
 
+def _clip_to_range(X: pd.DataFrame, bounds: dict[str, tuple[float, float]]) -> pd.DataFrame:
+    """X with each column that has a range capped at it (a copy)."""
+    cols = [c for c in bounds if c in X.columns and pd.api.types.is_numeric_dtype(X[c])]
+    X = X.copy()
+    if cols:
+        lo = pd.Series({c: bounds[c][0] for c in cols})
+        hi = pd.Series({c: bounds[c][1] for c in cols})
+        X[cols] = X[cols].astype(float).clip(lower=lo, upper=hi, axis=1)
+    return X
+
+
 def _clamp_to_training_range(
     ds: DataSplit, bounds: dict[str, tuple[float, float]] | None
 ) -> None:
@@ -1991,16 +2002,8 @@ def _clamp_to_training_range(
         return
     for name in ("X_test", "X_sales", "X_univ"):
         X = getattr(ds, name, None)
-        if X is None:
-            continue
-        cols = [c for c in bounds if c in X.columns and pd.api.types.is_numeric_dtype(X[c])]
-        if not cols:
-            continue
-        lo = pd.Series({c: bounds[c][0] for c in cols})
-        hi = pd.Series({c: bounds[c][1] for c in cols})
-        X = X.copy()
-        X[cols] = X[cols].astype(float).clip(lower=lo, upper=hi, axis=1)
-        setattr(ds, name, X)
+        if X is not None:
+            setattr(ds, name, _clip_to_range(X, bounds))
 
 
 def predict_mra(
@@ -2387,6 +2390,7 @@ def _run_multi_mra(
     # Local OLS per location
     # ------------------------
     coef_map: Dict[str, Dict[Any, np.ndarray]] = {}
+    local_bounds: dict[str, dict[str, dict[str, tuple[float, float]]]] = {}
     for location_field in location_fields:
         best_var_field = best_var_map.get(location_field, {})
         if location_field not in df_train.columns:
@@ -2444,6 +2448,8 @@ def _run_multi_mra(
 
             # Store in field_map
             field_map[str(loc)] = beta
+            if clamp:
+                local_bounds.setdefault(location_field, {})[str(loc)] = _training_range(X_loc)
 
         coef_map[location_field] = field_map
 
@@ -2464,6 +2470,7 @@ def _run_multi_mra(
         location_fields=location_fields,
         log=log,
         bounds=_training_range(X_train) if clamp else None,
+        local_bounds=local_bounds if clamp else None,
     )
 
     return ds_prepped, multi_model, timing
@@ -2513,11 +2520,12 @@ def predict_multi_mra(
     # Convenience reference to location -> coef maps
     coef_map = multi_model.coef_map
     global_coef = multi_model.global_coef
+    local_bounds = getattr(multi_model, "local_bounds", None) or {}
 
     # ------------------------------------------------------------------
     # Helper: apply hierarchical painting for one split
     # ------------------------------------------------------------------
-    def _predict_split(X_split: pd.DataFrame, y_split: pd.Series|np.ndarray|None, df_split: pd.DataFrame, split_name: str) -> np.ndarray:
+    def _predict_split(X_split: pd.DataFrame, y_split: pd.Series|np.ndarray|None, df_split: pd.DataFrame, split_name: str) -> tuple[np.ndarray, pd.DataFrame]:
 
         # NEW: ensure intercept column exists if the model was trained with one
         if "const" in feature_names and "const" not in X_split.columns:
@@ -2583,6 +2591,13 @@ def predict_multi_mra(
 
                 # Select the subset of X corresponding to this location
                 X_loc = X_split.loc[mask_loc, feature_names]
+                own = local_bounds.get(location_field, {}).get(loc)
+                if own:
+                    # clamp: a local regression is only good inside its own location's sales
+                    X_loc = _clip_to_range(X_loc, own)
+                    capped = [c for c in own if c in X_loc.columns]
+                    X_split[capped] = X_split[capped].astype(float)
+                    X_split.loc[mask_loc, capped] = X_loc[capped]
                 
                 # Compute predictions: X_loc @ beta
                 y_loc_pred = X_loc.to_numpy().dot(beta)
@@ -2603,7 +2618,7 @@ def predict_multi_mra(
             X_global = X_split.loc[mask_global, feature_names]
             y_pred[mask_global] = X_global.to_numpy().dot(global_coef)
 
-        return y_pred
+        return y_pred, X_split
 
     # ------------------------------------------------------------------
     # Predict for each split
@@ -2616,7 +2631,7 @@ def predict_multi_mra(
     X_test = ds.X_test.copy()
     y_test = ds.y_test.copy()
     df_test = ds.df_test.copy()
-    y_pred_test = _predict_split(X_test, y_test, df_test, split_name="test")
+    y_pred_test, X_test = _predict_split(X_test, y_test, df_test, split_name="test")
     timing.stop("predict_test")
 
     # SALES
@@ -2624,15 +2639,22 @@ def predict_multi_mra(
     X_sales = ds.X_sales.copy()
     y_sales = ds.y_sales.copy()
     df_sales = ds.df_sales.copy()
-    y_pred_sales = _predict_split(X_sales, y_sales, df_sales, split_name="sales")
+    y_pred_sales, X_sales = _predict_split(X_sales, y_sales, df_sales, split_name="sales")
     timing.stop("predict_sales")
 
     # UNIVERSE
     timing.start("predict_univ")
     X_univ = ds.X_univ.copy()
     df_univ = ds.df_universe.copy()
-    y_pred_univ = _predict_split(X_univ, None, df_univ, split_name="universe")
+    y_pred_univ, X_univ = _predict_split(X_univ, None, df_univ, split_name="universe")
     timing.stop("predict_univ")
+
+    if local_bounds:
+        # The tables as each parcel was valued (capped at its location's range), so the written
+        # contributions add up to the predictions.
+        ds.X_test = X_test[ds.X_test.columns]
+        ds.X_sales = X_sales[ds.X_sales.columns]
+        ds.X_univ = X_univ[ds.X_univ.columns]
 
     # Log model: bring predictions back to price space (see _run_multi_mra). Keeps the model's
     # output price-space so the rest of the pipeline stays log-agnostic.
