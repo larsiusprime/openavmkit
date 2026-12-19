@@ -26,7 +26,7 @@ import pandas as pd
 
 from openavmkit.data import _get_sales
 from openavmkit.utilities.data import div_df_z_safe, do_per_model_group
-from openavmkit.utilities.settings import area_unit, get_time_adjustment_instructions
+from openavmkit.utilities.settings import area_unit, get_time_adjustment_instructions, get_valuation_date
 
 
 def calculate_time_adjustment(
@@ -169,7 +169,9 @@ def apply_time_adjustment(
     verbose: bool = False
 ) -> pd.DataFrame:
     """
-    Compute time adjustment multipliers and apply them to adjust sale prices forward in time.
+    Compute time adjustment multipliers and apply them to bring sale prices to the valuation date
+    (``modeling.metadata.valuation_date``): earlier sales forward, later ones back. With no valuation
+    date set, prices are brought to the last day of the schedule.
 
     Parameters
     ----------
@@ -309,6 +311,23 @@ def _cover(df_time: pd.DataFrame, dates: pd.Series) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
+def _anchor(df_time: pd.DataFrame, settings: dict) -> pd.DataFrame:
+    """A daily schedule based at the valuation date (``modeling.metadata.valuation_date``): a sale on that day keeps
+    its price, earlier sales are brought forward to it and later ones back. A valuation date outside the schedule
+    takes the level of its nearest day (no trend is carried past what the schedule says). With no valuation date
+    set, the schedule is based at its last day."""
+    out = df_time.copy()
+    level = pd.Series(out["start_indexed"].to_numpy(dtype=float), index=pd.to_datetime(out["period"])).sort_index()
+    if settings.get("modeling", {}).get("metadata", {}).get("valuation_date") is None:
+        base = level.iloc[-1]
+    else:
+        day = pd.Timestamp(get_valuation_date(settings))
+        base = level.iloc[0] if day < level.index[0] else level.asof(day)
+    out["end_indexed"] = out["start_indexed"] / base
+    out["correction_factor"] = 1 / out["end_indexed"]
+    return out
+
+
 def _schedule(df_sales: pd.DataFrame, settings: dict, model_group: str, period: str, verbose: bool) -> pd.DataFrame:
     """A group's daily schedule: from its file when it has one that can be used, else worked out from its sales."""
     path = get_time_adjustment_instructions(settings).get("from_file", {}).get(model_group)
@@ -351,7 +370,9 @@ def apply_time_adjustment_per_model_group(
     borrowed: dict | None = None,
 ) -> pd.DataFrame:
     """
-    Compute time adjustment multipliers and apply them to adjust sale prices forward in time.
+    Compute time adjustment multipliers and apply them to bring sale prices to the valuation date
+    (``modeling.metadata.valuation_date``): earlier sales forward, later ones back. With no valuation
+    date set, prices are brought to the last day of the schedule.
 
     Parameters
     ----------
@@ -388,6 +409,8 @@ def apply_time_adjustment_per_model_group(
         df_time = _cover(_schedule(df_sales_in, settings, model_group, period, verbose), df_sales["sale_date"])
     else:
         df_time = _schedule(df_sales_in, settings, model_group, period, verbose)
+
+    df_time = _anchor(df_time, settings)
 
     os.makedirs(f"out/time_adjustment/{model_group}", exist_ok=True)
     df_time.to_csv(f"out/time_adjustment/{model_group}/time_adjustment_schedule.csv", index=False)
