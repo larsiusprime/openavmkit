@@ -542,11 +542,26 @@ class MRAModel:
     log : bool
         Whether the model was fit on a log-transformed target. When True, predictions are
         produced in log space and exponentiated back to price space by ``predict_mra``.
+    bounds : dict[str, tuple[float, float]] or None
+        When set (``clamp``), each numeric variable's lowest and highest value in the training
+        data. ``predict_mra`` caps values outside that range before predicting.
+    target_range : tuple[float, float] or None
+        When set (``clamp``), the lowest and highest target it was fit on (log price for a log
+        model). ``predict_mra`` keeps its predictions inside it.
     """
-    def __init__(self, fitted_model: RegressionResults, intercept: bool, log: bool = False):
+    def __init__(
+        self,
+        fitted_model: RegressionResults,
+        intercept: bool,
+        log: bool = False,
+        bounds: dict[str, tuple[float, float]] | None = None,
+        target_range: tuple[float, float] | None = None,
+    ):
         self.fitted_model = fitted_model
         self.intercept = intercept
         self.log = log
+        self.bounds = bounds
+        self.target_range = target_range
 
 
 class MultiMRAModel:
@@ -586,6 +601,9 @@ class MultiMRAModel:
         intercept: bool,
         location_fields: list[str],
         log: bool = False,
+        bounds: dict[str, tuple[float, float]] | None = None,
+        local_bounds: dict[str, dict[str, dict[str, tuple[float, float]]]] | None = None,
+        target_range: tuple[float, float] | None = None,
     ):
         """
         Parameters
@@ -604,6 +622,16 @@ class MultiMRAModel:
         log : bool
             Whether the regressions were fit on a log-transformed target. When True,
             predictions are produced in log space and exponentiated back by ``predict_multi_mra``.
+        bounds : dict[str, tuple[float, float]] or None
+            When set (``clamp``), each numeric variable's lowest and highest value in the
+            training data. ``predict_multi_mra`` caps values outside that range before predicting.
+        local_bounds : dict or None
+            When set (``clamp``), the same ranges for each location's own regression:
+            location field -> location value -> variable -> (lowest, highest). A parcel valued
+            by a location's regression is capped at that location's range.
+        target_range : tuple[float, float] or None
+            When set (``clamp``), the lowest and highest target it was fit on (log price for
+            a log model). ``predict_multi_mra`` keeps its predictions inside it.
         """
         self.coef_map = coef_map
         self.global_coef = global_coef
@@ -611,6 +639,9 @@ class MultiMRAModel:
         self.intercept = intercept
         self.location_fields = location_fields
         self.log = log
+        self.bounds = bounds
+        self.local_bounds = local_bounds
+        self.target_range = target_range
        
 # Multi-MRA optimization:
 

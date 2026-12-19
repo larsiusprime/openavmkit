@@ -1690,6 +1690,9 @@ def run_one_model(
     # the linear models from extrapolating negative values; the model exponentiates its own
     # predictions back to price space, so this stays contained to the model (no dep_var changes).
     log = entry.get("log", False)
+    # Per-model opt-in (mra / multi_mra only): cap each variable at the range seen in training
+    # before predicting, so a parcel far outside every sale isn't valued by extrapolation.
+    clamp = entry.get("clamp", False)
     n_trials = entry.get("n_trials", 50)
     use_gpu = entry.get("use_gpu", True)
     categories = entry.get("categories", "auto")  # CatBoost: how it handles category variables
@@ -1729,9 +1732,9 @@ def run_one_model(
     elif model_engine == "spatial_lag_area":
         results = run_spatial_lag(ds, per_area=True, verbose=verbose)
     elif model_engine == "mra":
-        results = run_mra(ds, intercept=intercept, verbose=verbose, log=log)
+        results = run_mra(ds, intercept=intercept, verbose=verbose, log=log, clamp=clamp)
     elif model_engine == "multi_mra":
-        results = run_multi_mra(ds, outpath, location_fields, optimize_vars=optimize_vars, intercept=intercept, verbose=verbose, log=log)
+        results = run_multi_mra(ds, outpath, location_fields, optimize_vars=optimize_vars, intercept=intercept, verbose=verbose, log=log, clamp=clamp)
     elif model_engine == "kernel":
         results = run_kernel(
             ds, outpath, save_params, use_saved_params, verbose=verbose
