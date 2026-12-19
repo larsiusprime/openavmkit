@@ -545,6 +545,9 @@ class MRAModel:
     bounds : dict[str, tuple[float, float]] or None
         When set (``clamp``), each numeric variable's lowest and highest value in the training
         data. ``predict_mra`` caps values outside that range before predicting.
+    target_range : tuple[float, float] or None
+        When set (``clamp``), the lowest and highest target it was fit on (log price for a log
+        model). ``predict_mra`` keeps its predictions inside it.
     """
     def __init__(
         self,
@@ -552,11 +555,13 @@ class MRAModel:
         intercept: bool,
         log: bool = False,
         bounds: dict[str, tuple[float, float]] | None = None,
+        target_range: tuple[float, float] | None = None,
     ):
         self.fitted_model = fitted_model
         self.intercept = intercept
         self.log = log
         self.bounds = bounds
+        self.target_range = target_range
 
 
 class MultiMRAModel:
@@ -598,6 +603,7 @@ class MultiMRAModel:
         log: bool = False,
         bounds: dict[str, tuple[float, float]] | None = None,
         local_bounds: dict[str, dict[str, dict[str, tuple[float, float]]]] | None = None,
+        target_range: tuple[float, float] | None = None,
     ):
         """
         Parameters
@@ -623,6 +629,9 @@ class MultiMRAModel:
             When set (``clamp``), the same ranges for each location's own regression:
             location field -> location value -> variable -> (lowest, highest). A parcel valued
             by a location's regression is capped at that location's range.
+        target_range : tuple[float, float] or None
+            When set (``clamp``), the lowest and highest target it was fit on (log price for
+            a log model). ``predict_multi_mra`` keeps its predictions inside it.
         """
         self.coef_map = coef_map
         self.global_coef = global_coef
@@ -632,6 +641,7 @@ class MultiMRAModel:
         self.log = log
         self.bounds = bounds
         self.local_bounds = local_bounds
+        self.target_range = target_range
        
 # Multi-MRA optimization:
 

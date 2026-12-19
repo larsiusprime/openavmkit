@@ -2006,6 +2006,45 @@ def _clamp_to_training_range(
             setattr(ds, name, _clip_to_range(X, bounds))
 
 
+# How far past its sales a clamped model's value may go: from half the lowest sale price it was
+# fit on to twice the highest. Enough room for a parcel a little better than every sale; far less
+# than an extrapolation gone wrong (10^9 to 10^31 times the highest sale on county data).
+_CLAMP_PRICE_ROOM = 2.0
+
+
+def _target_range(y_fit, log: bool) -> tuple[float, float]:
+    """The range a clamped model's predictions are kept in, in the space it was fit in: half the
+    lowest target it was fit on to twice the highest (log price for a log model)."""
+    y = _as_float64_array(y_fit)
+    lo, hi = float(np.nanmin(y)), float(np.nanmax(y))
+    if log:
+        room = float(np.log(_CLAMP_PRICE_ROOM))
+        return lo - room, hi + room
+    return (lo / _CLAMP_PRICE_ROOM if lo > 0 else lo), (hi * _CLAMP_PRICE_ROOM if hi > 0 else hi)
+
+
+def _cap_prediction(y, target_range: tuple[float, float] | None):
+    """Predictions kept inside the range of the sale prices the model was fit on, with room
+    (``clamp``, ``_target_range``): capping each variable can't stop an unusual mix of in-range values adding up to an absurd
+    value when a regression's coefficients are large and offset each other."""
+    if not target_range:
+        return y
+    return np.clip(_as_float64_array(y), target_range[0], target_range[1])
+
+
+def _with_clamp_column(df_contrib: pd.DataFrame, target_range: tuple[float, float] | None) -> pd.DataFrame:
+    """A capped prediction's contributions: a ``clamp`` column holding what the cap took off
+    (or added), so ``contribution_sum`` still adds up to the prediction and shows where the cap
+    applied."""
+    if not target_range or "contribution_sum" not in df_contrib.columns:
+        return df_contrib
+    total = df_contrib["contribution_sum"]
+    cap = total.clip(lower=target_range[0], upper=target_range[1]) - total
+    df_contrib.insert(df_contrib.columns.get_loc("contribution_sum"), "clamp", cap)
+    df_contrib["contribution_sum"] = total + cap
+    return df_contrib
+
+
 def predict_mra(
     ds: DataSplit, model: MRAModel, timing: TimingData, verbose: bool = False
 ) -> SingleModelResults:
@@ -2045,6 +2084,11 @@ def predict_mra(
     timing.start("predict_univ")
     y_pred_univ = safe_predict(fitted_model.predict, ds.X_univ)
     timing.stop("predict_univ")
+
+    target_range = getattr(model, "target_range", None)
+    y_pred_test = _cap_prediction(y_pred_test, target_range)
+    y_pred_sales = _cap_prediction(y_pred_sales, target_range)
+    y_pred_univ = _cap_prediction(y_pred_univ, target_range)
 
     # Log model: predictions are in log space — bring them back to price space here so the model's
     # output is always price-space and the rest of the pipeline stays log-agnostic.
@@ -2155,7 +2199,8 @@ def run_mra(
         linear_model = sm.OLS(y_fit, ds.X_train)
         fitted_model = linear_model.fit()
         bounds = _training_range(ds.X_train) if clamp else None
-        model = MRAModel(fitted_model, intercept, log=log, bounds=bounds)
+        target_range = _target_range(y_fit, log) if clamp else None
+        model = MRAModel(fitted_model, intercept, log=log, bounds=bounds, target_range=target_range)
     timing.stop("train")
 
     return predict_mra(ds, model, timing, verbose)
@@ -2471,6 +2516,7 @@ def _run_multi_mra(
         log=log,
         bounds=_training_range(X_train) if clamp else None,
         local_bounds=local_bounds if clamp else None,
+        target_range=_target_range(y_train, log) if clamp else None,
     )
 
     return ds_prepped, multi_model, timing
@@ -2648,6 +2694,11 @@ def predict_multi_mra(
     df_univ = ds.df_universe.copy()
     y_pred_univ, X_univ = _predict_split(X_univ, None, df_univ, split_name="universe")
     timing.stop("predict_univ")
+
+    target_range = getattr(multi_model, "target_range", None)
+    y_pred_test = _cap_prediction(y_pred_test, target_range)
+    y_pred_sales = _cap_prediction(y_pred_sales, target_range)
+    y_pred_univ = _cap_prediction(y_pred_univ, target_range)
 
     if local_bounds:
         # The tables as each parcel was valued (capped at its location's range), so the written
@@ -6300,7 +6351,8 @@ def write_mra_params(
         df_contrib = pd.DataFrame(contrib_cols, index=X.index)
         xcols = [col for col in X.columns.tolist() if col in df_contrib]
         df_contrib["contribution_sum"] = df_contrib[["intercept"] + xcols].sum(axis=1)
-        
+        df_contrib = _with_clamp_column(df_contrib, getattr(model, "target_range", None))
+
         df_final = _add_prediction_to_contribution(df, df_contrib, split_name=subset)
 
         if prefix:
@@ -6553,6 +6605,7 @@ def write_multi_mra_params(
 
         # contribution_sum: sum of all contribution columns (including intercept)
         df_contrib["contribution_sum"] = df_contrib[contrib_cols].sum(axis=1)
+        df_contrib = _with_clamp_column(df_contrib, getattr(model, "target_range", None))
 
         # Add predictions + check_delta.
         # NOTE: df is expected to already contain "prediction" (set by SingleModelResults)

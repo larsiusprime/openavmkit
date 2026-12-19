@@ -125,3 +125,55 @@ def test_multi_mra_caps_each_location_at_its_own_sales(tmp_path):
     assert off["out"] > 2 * on["out"]
     for k in keys:
         assert np.isclose(on[k], off[k])
+
+
+def test_predictions_stay_inside_the_sale_prices_it_was_fit_on(tmp_path):
+    """Capping each variable can't stop an unusual mix of in-range values: here no sale has both a big
+    building and a big lot, so a parcel with both comes out at about 5 times every sale. With clamp, no
+    prediction goes past twice the highest sale price the model was fit on (or below half the lowest)."""
+    from openavmkit.modeling import _with_clamp_column
+
+    n = 20
+    keys = [str(i) for i in range(n)]
+    area = np.array([1000, 1500, 2000, 2500, 3000] * 4, float)
+    df = pd.DataFrame({
+        "key": keys,
+        "key_sale": keys,
+        "bldg_area_finished_sqft": area,
+        "land_area_sqft": 60000.0 - 18 * area,  # the bigger the building, the smaller the lot
+        "neighborhood": ["n1", "n2"] * 10,
+        "model_group": ["a"] * n,
+    })
+    noise = np.random.default_rng(0).normal(0, 0.01, n)
+    df["sale_price"] = np.exp(11 + 0.0008 * df["bldg_area_finished_sqft"] + 0.00005 * df["land_area_sqft"] + noise)
+    for c, val in {"valid_sale": True, "vacant_sale": False, "is_vacant": False, "valid_for_ratio_study": True,
+                   "sale_age_days": 0}.items():
+        df[c] = val
+    df["sale_date"] = pd.to_datetime("2025-01-01")
+    ind_vars = ["bldg_area_finished_sqft", "land_area_sqft"]
+    universe = pd.concat([
+        df[["key", "is_vacant", "neighborhood"] + ind_vars],
+        pd.DataFrame({"key": ["both"], "is_vacant": [False], "neighborhood": ["n1"],
+                      "bldg_area_finished_sqft": [3000.0], "land_area_sqft": [42000.0]}),
+    ], ignore_index=True)
+    test_keys, train_keys = keys[:4], keys[4:]
+    ceiling = 2 * df.loc[df.key.isin(train_keys), "sale_price"].max()
+
+    def ds():
+        return DataSplit("", df, universe, "a", {}, "sale_price", "sale_price",
+                         ind_vars, ["neighborhood"], {}, test_keys, train_keys)
+
+    for run in (lambda c: run_mra(ds(), intercept=True, log=True, clamp=c),
+                lambda c: run_multi_mra(ds(), str(tmp_path), ["neighborhood"], optimize_vars=False,
+                                        intercept=True, log=True, clamp=c)):
+        off, on = _by_key(run(False)), _by_key(run(True))
+        assert off["both"] > 1.5 * ceiling
+        assert np.isclose(on["both"], ceiling)
+        for k in keys:  # every sale's parcel: inside the range, unchanged
+            assert np.isclose(on[k], off[k])
+
+    # The contributions file says what the cap took off, so it still adds up.
+    c = pd.DataFrame({"intercept": [10.0, 10.0], "x": [1.0, 5.0]})
+    c["contribution_sum"] = c.sum(axis=1)
+    c = _with_clamp_column(c, (9.0, 12.0))
+    assert c["clamp"].tolist() == [0.0, -3.0] and c["contribution_sum"].tolist() == [11.0, 12.0]
