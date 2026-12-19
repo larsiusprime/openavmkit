@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### ⚠️ Behavior changes
+
+- **Time-adjusted sale prices are brought to the valuation date, not to the last sale.** Each model group's time-adjustment schedule was based at its own last day (its latest sale), so time-adjusted prices, and every value modeled from them, were at that day's price level, a different day for each group, and never read `modeling.metadata.valuation_date`. The schedule is now based at the valuation date: a sale on that day keeps its price, earlier sales are brought forward and later ones back; a valuation date outside the schedule takes its nearest day's level. With no valuation date set, nothing changes. Where sales stop at the valuation date, values barely move; where the data runs past it, values come down (or up) to the valuation date's market level. On Berks County, PA (sales to June 2026, valuation date 2026-01-01): commercial values -18%, residential -3%.
+
 ## [0.8.0] - 2026-12-17
 
 ### ⚠️ Behavior changes
