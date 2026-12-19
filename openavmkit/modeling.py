@@ -605,9 +605,19 @@ class DataSplit:
         Whether this is a vacant-land-only data set
     days_field : str
         Name of the field that represents days since sale
+    clamp : bool
+        Whether to keep the model inside the data it was fit on (the ``clamp`` model setting):
+        when True, ``split`` caps each variable in the test, sales and universe tables at the
+        range seen in training, and ``SingleModelResults`` keeps each prediction between half
+        the lowest and twice the highest training sale price.
+    price_range : tuple[float, float] or None
+        With ``clamp``, the range predictions are kept in, worked out from the training sale
+        prices when the data is split (an engine may later replace ``y_train``, e.g. with its log).
     """
 
     counter: int = 0
+    clamp: bool = False
+    price_range: tuple[float, float] | None = None
 
     def __init__(
         self,
@@ -796,6 +806,8 @@ class DataSplit:
         ds.interactions = self.interactions.copy()
         ds.one_hot_descendants = self.one_hot_descendants.copy()
         ds.days_field = self.days_field
+        ds.clamp = self.clamp
+        ds.price_range = self.price_range
 
         return ds
 
@@ -1273,6 +1285,26 @@ class DataSplit:
         self.X_sales = _sanitize_categoricals(self.X_sales)
         self.X_univ = _sanitize_categoricals(self.X_univ)
 
+        if self.clamp:
+            self.clamp_to_training_range()
+
+    def clamp_to_training_range(self) -> None:
+        """
+        Cap each numeric variable in the test, sales and universe tables at the lowest and
+        highest value it has in the training table (the ``clamp`` model setting).
+
+        A parcel far outside every sale (a building bigger than any that sold, a land area in
+        the wrong unit) is then valued as the most extreme sale like it, instead of by
+        extending what the model learned past its data. Training rows are inside the range by
+        definition, so what the model is fit on doesn't change. 0/1 variables are left alone.
+        ``split`` calls this when ``clamp`` is set; calling it again changes nothing.
+
+        Also records ``price_range``: half the lowest to twice the highest training sale price,
+        which ``SingleModelResults`` keeps the model's predictions inside.
+        """
+        _clamp_to_training_range(self, _training_range(self.X_train))
+        self.price_range = _target_range(self.y_train, log=False)
+
     def drop_all_nan_ind_vars(self, verbose: bool = False) -> list[str]:
         """
         Drop independent-variable columns that have no finite values (entirely
@@ -1476,7 +1508,17 @@ class SingleModelResults:
         """
 
         self.ds = ds
-        
+
+        price_range = getattr(ds, "price_range", None) if getattr(ds, "clamp", False) else None
+        if price_range:
+            # clamp: keep every prediction inside the sale prices the model was fit on, with room
+            # (see _target_range). Whatever the engine: a linear model past its data, a tree model
+            # below zero.
+            y_pred_test = _cap_prediction(y_pred_test, price_range)
+            y_pred_univ = _cap_prediction(y_pred_univ, price_range)
+            if y_pred_sales is not None:
+                y_pred_sales = _cap_prediction(y_pred_sales, price_range)
+
         self.is_land_predictions = ds.is_land_predictions()
 
         max_trim = get_max_ratio_study_trim(ds.settings, ds.model_group)
@@ -1967,11 +2009,14 @@ def safe_predict(callable, X: Any, params: Dict[str, Any] = None) -> np.ndarray:
 
 def _training_range(X: pd.DataFrame) -> dict[str, tuple[float, float]]:
     """Each numeric variable's lowest and highest value in a model's training data (not the
-    intercept's constant column)."""
+    intercept's constant column, and not a 0/1 variable: one can't be extrapolated, and capping
+    one that is always 0 in training would turn a category the model never saw into one it did)."""
     num = X.select_dtypes("number")
     out = {}
     for c in num.columns:
         if c == "const":
+            continue
+        if num[c].dropna().isin([0, 1]).all():
             continue
         lo, hi = num[c].min(), num[c].max()
         if pd.notna(lo) and pd.notna(hi):
@@ -2068,7 +2113,6 @@ def predict_mra(
         Container with predictions and associated performance metrics.
     """
     fitted_model: RegressionResults = model.fitted_model
-    _clamp_to_training_range(ds, getattr(model, "bounds", None))
 
     # predict on test set:
     timing.start("predict_test")
@@ -2161,7 +2205,10 @@ def run_mra(
 
     timing.start("setup")
     ds = ds.encode_categoricals_with_one_hot()
-    ds.split()
+    if clamp and not ds.clamp:
+        ds = ds.copy()  # don't change the caller's split
+        ds.clamp = True
+    ds.split()  # with clamp, capped at the training range
 
     # Drop any all-NaN feature columns before fitting, so an absent model-group-scoped
     # feature (e.g. spatial_lag on a non-single_family group) degrades to a warning
@@ -2198,9 +2245,8 @@ def run_mra(
             y_fit = pd.Series(np.log(y_arr), index=ds.y_train.index)
         linear_model = sm.OLS(y_fit, ds.X_train)
         fitted_model = linear_model.fit()
-        bounds = _training_range(ds.X_train) if clamp else None
         target_range = _target_range(y_fit, log) if clamp else None
-        model = MRAModel(fitted_model, intercept, log=log, bounds=bounds, target_range=target_range)
+        model = MRAModel(fitted_model, intercept, log=log, target_range=target_range)
     timing.stop("train")
 
     return predict_mra(ds, model, timing, verbose)
@@ -2291,8 +2337,11 @@ def _run_multi_mra(
     # so that they remain available as raw columns for hierarchical sampling.
     # NOTE that this returns a new, separate DS object
     ds_prepped = ds.encode_categoricals_with_one_hot(exceptions=location_fields)
+    if clamp and not ds_prepped.clamp:
+        ds_prepped = ds_prepped.copy()  # don't change the caller's split
+        ds_prepped.clamp = True
 
-    # Re-split after encoding to refresh X_* and y_*
+    # Re-split after encoding to refresh X_* and y_* (with clamp, capped at the training range)
     ds_prepped.split()
 
     # Drop any all-NaN feature columns before fitting (see run_mra) so an absent
@@ -2514,7 +2563,6 @@ def _run_multi_mra(
         intercept=intercept,
         location_fields=location_fields,
         log=log,
-        bounds=_training_range(X_train) if clamp else None,
         local_bounds=local_bounds if clamp else None,
         target_range=_target_range(y_train, log) if clamp else None,
     )
@@ -2669,8 +2717,6 @@ def predict_multi_mra(
     # ------------------------------------------------------------------
     # Predict for each split
     # ------------------------------------------------------------------
-
-    _clamp_to_training_range(ds, getattr(multi_model, "bounds", None))
 
     # TEST
     timing.start("predict_test")

@@ -1,4 +1,8 @@
-"""`clamp`: MRA and Multi-MRA cap each variable at the range seen in training before predicting.
+"""`clamp`: a model can be kept inside the data it was fit on, whatever its engine.
+
+With `"clamp": true` on a model's entry, each variable is capped at the range seen in training
+before predicting, and each prediction is kept between half the lowest and twice the highest sale
+price the model was fit on. MRA and Multi-MRA, which extrapolate worst, add their own steps on top.
 
 A parcel far outside every sale (a building 70 times bigger than any that sold, or a land
 area typed in the wrong unit) was valued by extending the fitted line past its data. In a log
@@ -8,7 +12,7 @@ median ensemble shipped whenever MRA and Multi-MRA both blew up.
 import numpy as np
 import pandas as pd
 
-from openavmkit.modeling import DataSplit, run_mra, run_multi_mra
+from openavmkit.modeling import DataSplit, SingleModelResults, run_mra, run_multi_mra
 
 
 def _split():
@@ -177,3 +181,89 @@ def test_predictions_stay_inside_the_sale_prices_it_was_fit_on(tmp_path):
     c["contribution_sum"] = c.sum(axis=1)
     c = _with_clamp_column(c, (9.0, 12.0))
     assert c["clamp"].tolist() == [0.0, -3.0] and c["contribution_sum"].tolist() == [11.0, 12.0]
+
+
+def _univ_by_key(ds, X):
+    return X.set_axis(ds.df_universe["key"].to_numpy(), axis=0)
+
+
+def test_split_caps_each_variable_at_the_training_range_for_any_model():
+    """The variable caps are applied when the data is split, which every engine does, so they hold for
+    any model that predicts from the variable tables, not only the linear ones."""
+    off = _split()
+    on = _split()
+    on.clamp = True
+    on.split()
+
+    x_off, x_on = _univ_by_key(off, off.X_univ), _univ_by_key(on, on.X_univ)
+    assert x_off.loc["big", "bldg_area_finished_sqft"] == 210000.0
+    assert x_on.loc["big", "bldg_area_finished_sqft"] == 3000.0  # the largest size it was fit on
+    assert x_on.loc["big", "land_area_sqft"] == 30000.0  # already inside the range: unchanged
+    pd.testing.assert_frame_equal(on.X_train, off.X_train)  # what it's fit on doesn't change
+
+    # An engine copies and re-splits its data: the setting goes with it.
+    again = on.copy()
+    again.split()
+    assert _univ_by_key(again, again.X_univ).loc["big", "bldg_area_finished_sqft"] == 3000.0
+
+
+def test_split_leaves_yes_no_variables_alone():
+    """A 0/1 variable can't be extrapolated, and capping one that is always 0 in training would quietly
+    turn a category the model never saw into the one it did."""
+    ds = _split()
+    ds.df_sales["flag"] = 0.0
+    ds.df_universe["flag"] = 0.0
+    ds.df_universe.loc[ds.df_universe["key"] == "big", "flag"] = 1.0
+    ds.ind_vars = ds.ind_vars + ["flag"]
+    ds.clamp = True
+    ds.split()
+    assert _univ_by_key(ds, ds.X_univ).loc["big", "flag"] == 1.0
+
+
+def test_any_models_values_stay_inside_the_sale_prices_it_was_fit_on():
+    """However a model got its values (a tree model below zero, any model far past its sales), with
+    clamp they're kept between half the lowest and twice the highest sale price it was fit on."""
+    def results(clamp):
+        ds = _split()
+        ds.clamp = clamp
+        ds.split()
+        lo, hi = float(ds.y_train.min()), float(ds.y_train.max())
+        mid = (lo + hi) / 2
+        keys = ds.df_universe["key"].to_numpy()
+        y_univ = np.where(keys == "big", 1e18, np.where(keys == "edge", -5.0, mid))
+        res = SingleModelResults(ds, "prediction", "he_id", "any", "any", None,
+                                 np.full(len(ds.df_test), mid), np.full(len(ds.df_sales), mid), y_univ)
+        return _by_key(res), lo, hi, mid
+
+    off, *_ = results(False)
+    on, lo, hi, mid = results(True)
+    assert off["big"] == 1e18 and off["edge"] == -5.0
+    assert on["big"] == 2 * hi and on["edge"] == lo / 2
+    assert all(on[k] == mid for k in map(str, range(20)))
+
+
+def test_run_one_model_reads_clamp_for_any_engine(tmp_path):
+    """The setting is read from any model's entry. MRA is capped; LightGBM, which can't go past its
+    sales anyway, comes out the same. Afterwards the split no longer carries it, so later steps that
+    copy it for other predictions (land values, ensembles) aren't capped at the sale prices."""
+    from openavmkit.model_runner import run_one_model
+
+    base = _split()
+    ind_vars = ["bldg_area_finished_sqft", "land_area_sqft", "location_A"]
+
+    def run(engine, clamp):
+        entries = {"default": {"ind_vars": ind_vars},
+                   engine: {"model": engine, "clamp": clamp, "log": engine == "mra", "n_trials": 2}}
+        r = run_one_model(base.df_sales.copy(), base.df_universe.copy(), False, "a", engine, entries, {},
+                          "sale_price", "sale_price", None, ["neighborhood"], str(tmp_path), False, False,
+                          False, test_keys=list(base.test_keys), train_keys=list(base.train_keys))
+        assert r.ds.clamp is False
+        return _by_key(r)
+
+    ceiling = 2 * base.y_train.max()
+    off, on = run("mra", False), run("mra", True)
+    assert off["big"] > 1e15
+    assert on["big"] <= ceiling * (1 + 1e-9)
+
+    off, on = run("lightgbm", False), run("lightgbm", True)
+    assert all(np.isclose(on[k], off[k]) for k in off)
