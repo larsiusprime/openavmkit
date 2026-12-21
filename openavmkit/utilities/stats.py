@@ -780,6 +780,19 @@ def _corr_problem_columns(X: pd.DataFrame) -> list[str]:
     return sorted(set(all_nan) | set(zero_var))
 
 
+def _corr_clarity(corr_sans_target: pd.DataFrame, overlap: bool) -> pd.Series:
+    """
+    How little each variable overlaps the others: 1 minus its mean absolute correlation with them.
+
+    A variable with no others to overlap (overlap off, or only one variable left) is fully clear, 1.0. Dividing by
+    the number of others there was 0/0, which made every score NaN.
+    """
+    others = len(corr_sans_target.columns) - 1
+    if not overlap or others < 1:
+        return pd.Series(1.0, index=corr_sans_target.index)
+    return 1 - ((corr_sans_target.abs().sum(axis=1) - 1.0) / others)
+
+
 def _order_by_target_corr(corr: pd.DataFrame, target_col: str | None = None) -> list[str]:
     """
     Return column order sorted by absolute correlation to target (descending).
@@ -895,13 +908,8 @@ def calc_correlations(
 
         strength = naive_corr.iloc[:, 0].abs().iloc[1:]
 
-        if overlap:
-            clarity = 1 - (
-                (naive_corr_sans_target.abs().sum(axis=1) - 1.0)
-                / (len(naive_corr_sans_target.columns) - 1)
-            )
-        else:  # judged on the relation to the target alone; overlap is left to another test (VIF)
-            clarity = pd.Series(1.0, index=naive_corr_sans_target.index)
+        # Without overlap, judged on the relation to the target alone; overlap is left to another test (VIF)
+        clarity = _corr_clarity(naive_corr_sans_target, overlap)
 
         score = strength * clarity * clarity
 
@@ -978,13 +986,7 @@ def calc_correlations(
 
     naive_corr_sans_target = naive_corr.iloc[1:, 1:]
     strength = naive_corr.iloc[:, 0].abs().iloc[1:]
-    if overlap:
-        clarity = 1 - (
-            (naive_corr_sans_target.abs().sum(axis=1) - 1.0)
-            / (len(naive_corr_sans_target.columns) - 1)
-        )
-    else:
-        clarity = pd.Series(1.0, index=strength.index)
+    clarity = _corr_clarity(naive_corr_sans_target, overlap)
     score = strength * clarity * clarity
 
     data = {"corr_strength": strength, "corr_clarity": clarity, "corr_score": score}

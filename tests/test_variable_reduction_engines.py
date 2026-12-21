@@ -19,3 +19,11 @@ def test_layered_comps_is_an_ml_model_for_variable_reduction():
         assert not _takes_reduced_variables(engine)
     for engine in ("mra", "gwr", "local_area"):
         assert _takes_reduced_variables(engine)
+
+
+def test_local_area_needs_no_variable_reduction():
+    """local_area always values from location and the two areas, whatever list it is given, so like multi_mra it
+    doesn't start the variable recommendations."""
+    assert _first_reducing_engine(["lightgbm", "local_area"], [], {}) is None
+    assert _first_reducing_engine(["per_area"], [], {"per_area": {"model": "local_area"}}) is None
+    assert _first_reducing_engine(["local_area", "mra"], [], {}) == "mra"
