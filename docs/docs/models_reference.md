@@ -194,6 +194,8 @@ These fields can appear on any model entry under `modeling.models.<stage>.<name>
 | `categories` | string | `"auto"` | (CatBoost) how it handles category variables: `"auto"` (one-hot on Windows, CatBoost's own elsewhere), `"one_hot"` or `"catboost"`. See [CatBoost's categories](#catboosts-categories-categories). |
 | `intercept` | bool | true | (MRA, multi-MRA) include constant term. |
 | `optimize_vars` | bool | false | (multi-MRA) run per-location variable optimization. |
+| `log` | bool | false | (MRA, multi-MRA) fit on log(price), predictions back in price space. See [advanced_settings.md](advanced_settings.md#log-train-a-linear-model-on-logprice-per-model). |
+| `clamp` | bool | false | (any engine) keep the model inside its data: cap each variable at the range seen in training, and each value between half the lowest and twice the highest training sale price. See [advanced_settings.md](advanced_settings.md#clamp-dont-extrapolate-past-the-training-data-per-model). |
 | `field` | string | — | (`pass_through` engine only) the column to use as the prediction. |
 
 Engine-specific quirks are documented in [§ 3](#3-engine-reference) below.
@@ -210,7 +212,7 @@ Engines are grouped by category. For each engine: name, one-line description, ac
 
 Standard linear regression. Fast, interpretable, produces clean coefficients.
 
-- **Accepts**: `ind_vars`, `interactions`, `intercept`
+- **Accepts**: `ind_vars`, `interactions`, `intercept`, `log`, `clamp`
 - **Native spatial awareness**: no — feed location via `latitude_norm`/`longitude_norm`, polar coords, or categorical region fields.
 - **When to use**: simple, well-understood relationships; baseline against which more complex models are compared; when interpretability matters.
 - **When not to use**: highly nonlinear value surfaces; jurisdictions where price interacts strongly with categorical fields without obvious linear encoding.
@@ -219,7 +221,7 @@ Standard linear regression. Fast, interpretable, produces clean coefficients.
 
 Fits separate MRA models for each unique value of one or more location fields. Captures geographic heterogeneity that a single global MRA misses.
 
-- **Accepts**: `ind_vars`, `interactions`, `intercept`, `locations` (required), `optimize_vars`
+- **Accepts**: `ind_vars`, `interactions`, `intercept`, `locations` (required), `optimize_vars`, `log`, `clamp`
 - **Native spatial awareness**: yes — partitions on user-supplied region fields. Cannot run without `locations`.
 - **When to use**: jurisdictions with strong submarket effects where coefficients should differ by neighborhood / market area.
 - **When not to use**: locations are too granular (every region has too few sales for stable per-location fits).

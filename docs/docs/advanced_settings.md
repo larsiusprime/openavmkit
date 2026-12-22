@@ -1528,6 +1528,36 @@ The `mra` / `multi_mra` entries above carry no `ind_vars`, so they inherit the g
 
 None of this affects the model's predictions, the benchmark metrics, the ratio study, or the published `market_value` — those are all price-space and consume neither contributions nor params.
 
+### `clamp` — don't extrapolate past the training data (per-model)
+
+A model values a parcel unlike any sale (a building 20 times bigger than any that sold, a land area entered in the wrong unit) from whatever it learned, with no evidence behind the result. Linear models are the worst case: they extend the fitted line, and with `"log": true` that grows **exponentially**, giving values around $10^15 to $10^18 on real county data, which a median ensemble passes on whenever two of its three members are linear models that both blew up. Tree models can't go past their sales, but they can still predict below zero. Setting `"clamp": true` on a model's entry keeps that model inside the data it was fit on, whatever its engine:
+
+- **Variables** — before predicting, each numeric variable is capped at the lowest and highest value it had in that model's training data, so such a parcel is valued as the most extreme sale like it. 0/1 variables are left alone.
+- **Values** — each prediction is kept between half the lowest and twice the highest sale price the model was fit on. Capping variables one at a time isn't enough on its own: in a regression with many variables and few sales the coefficients can be large and offset each other, and an unusual mix of values that are each inside the range still adds up to an absurd value (a commercial parcel at $6 × 10^31 on county data).
+- **Multi-MRA** — also caps a parcel valued by a location's own regression at that location's sales. A local line can be steep, and a parcel inside the range of all the sales but far outside its location's (a condo's allocated land area) came out around $10^31. The ranges are kept on the fitted `MultiMRAModel` (`local_bounds`).
+
+Details:
+
+- **Source** — read by `run_one_model` in [openavmkit/model_runner.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/model_runner.py), which sets `DataSplit.clamp`; `DataSplit.split` caps the variables (every engine re-splits its data) and records `DataSplit.price_range`, and `SingleModelResults` caps the values. `run_mra` and `run_multi_mra` also take `clamp=` directly.
+- **Scope** — off by default, so existing settings value exactly as before. Parcels inside the training range get the same value either way, and what the model is fit on doesn't change. It applies to the model's own values only: land values and ensembles built from them afterwards aren't capped again at the sale prices.
+- **Engines** — every engine predicts from the variable tables, so the variable caps reach all of them. Anything an engine reads straight from the data tables instead isn't capped (`gwr`, `kernel`, `local_area` and `naive_area` read some), but the value cap still holds.
+- **Contributions** — for MRA and Multi-MRA, where the value cap applied, the contributions file has a `clamp` column holding what it took off (in log space for a log model), so `contribution_sum` still adds up to the prediction and the capped parcels are easy to find (`clamp` ≠ 0). The range is kept on the fitted model (`target_range`). Other engines' explanations (SHAP) are of the uncapped prediction.
+- **What it doesn't do** — it doesn't tell you the parcel is unusual: a capped value is a floor or ceiling, not an estimate. Look at the parcels it applies to (a variable beyond the largest sale's) and value them another way if they matter. A real parcel worth more than twice any sale is held at that ceiling.
+
+```json
+{
+  "modeling": {
+    "models": {
+      "main": {
+        "mra":       { "log": true, "clamp": true },
+        "multi_mra": { "log": true, "clamp": true },
+        "lightgbm":  { "clamp": true }
+      }
+    }
+  }
+}
+```
+
 ### Train / test split rules
 
 > **Note:** By default (`modeling.instructions.cv_folds = 5`) models are evaluated with **nested cross-validation** — see the [Cross-validation](#cross-validation-nested-holdout) section below. This single-split path applies only when `cv_folds <= 1` (and always for the user-provided `test_keys_file` assessor case). The stratification rules described here are still used to build the CV folds, so they remain relevant either way.

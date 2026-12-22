@@ -1690,6 +1690,14 @@ def run_one_model(
     # the linear models from extrapolating negative values; the model exponentiates its own
     # predictions back to price space, so this stays contained to the model (no dep_var changes).
     log = entry.get("log", False)
+    # Per-model opt-in, any engine: keep the model inside the data it was fit on. Each variable is
+    # capped at the range seen in training before predicting (every engine re-splits its copy of
+    # ds, and split() applies the caps), and each prediction is kept between half the lowest and
+    # twice the highest training sale price (SingleModelResults applies that).
+    clamp = entry.get("clamp", False)
+    if clamp:
+        ds.clamp = True
+        ds.clamp_to_training_range()
     n_trials = entry.get("n_trials", 50)
     use_gpu = entry.get("use_gpu", True)
     categories = entry.get("categories", "auto")  # CatBoost: how it handles category variables
@@ -1729,9 +1737,9 @@ def run_one_model(
     elif model_engine == "spatial_lag_area":
         results = run_spatial_lag(ds, per_area=True, verbose=verbose)
     elif model_engine == "mra":
-        results = run_mra(ds, intercept=intercept, verbose=verbose, log=log)
+        results = run_mra(ds, intercept=intercept, verbose=verbose, log=log, clamp=clamp)
     elif model_engine == "multi_mra":
-        results = run_multi_mra(ds, outpath, location_fields, optimize_vars=optimize_vars, intercept=intercept, verbose=verbose, log=log)
+        results = run_multi_mra(ds, outpath, location_fields, optimize_vars=optimize_vars, intercept=intercept, verbose=verbose, log=log, clamp=clamp)
     elif model_engine == "kernel":
         results = run_kernel(
             ds, outpath, save_params, use_saved_params, verbose=verbose
@@ -1786,7 +1794,13 @@ def run_one_model(
     
     if results is None:
         return None
-    
+
+    if clamp:
+        # The model's own values are capped now. Later steps that copy its split for other
+        # predictions (land values, ensembles) must not inherit the cap on sale prices.
+        results.ds.clamp = False
+        ds.clamp = False
+
     if ds.vacant_only:
         # If this is a vacant model, we attempt to load a corresponding "full value" model
         max_trim = get_max_ratio_study_trim(settings, results.ds.model_group)
