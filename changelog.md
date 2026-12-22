@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **lcomp refits when its training data changes, not only when its columns or row count do.** With `use_saved_params`, a saved `lcomp_model.json` was reused whenever the training columns, row count and hyperparameters matched, so a re-run over the same sales with different prices (a new time adjustment) or corrected feature values silently valued every parcel from the old fit. On Berks County, PA, a re-run with time-adjusted prices 18% lower left lcomp's commercial values exactly where they were. The cache key now includes a hash of the training features and sale prices. Existing caches no longer match and are refit once.
+
 ## [0.8.0] - 2026-12-17
 
 ### ⚠️ Behavior changes
