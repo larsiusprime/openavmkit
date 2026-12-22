@@ -5056,8 +5056,8 @@ def _ensemble_beeswarm(
 # with weak or overlapping ones, so they never get the reduced list.
 _ML_ENGINES = ["xgboost", "lightgbm", "catboost", "lcomp"]
 # Engines that don't get variable reduction: the ML engines and multi-MRA, and the models that take no variables
-# (the assessor is a pass-through of the roll's values).
-_NO_VARIABLE_REDUCTION = ["pass_through", "assessor", "ground_truth", "multi_mra", *_ML_ENGINES]
+# (the assessor is a pass-through of the roll's values; local_area always uses location and the two areas).
+_NO_VARIABLE_REDUCTION = ["pass_through", "assessor", "ground_truth", "multi_mra", "local_area", *_ML_ENGINES]
 
 
 def _takes_reduced_variables(model_engine: str) -> bool:

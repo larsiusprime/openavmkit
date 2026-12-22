@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Variable recommendations no longer fail when one variable is left to score.** `calc_correlations` scored each variable's overlap with the others by dividing by how many others there were; with one variable that was 0/0, every score was NaN, the first pass stopped before recording its table, and `_calc_variable_recommendations` failed with `TypeError: 'NoneType' object is not subscriptable`. It happened on a group whose building fields are all zero (vacant land) running any model that starts the recommendations. A variable with nothing to overlap is now fully clear, so its score is its correlation with the target.
+- **`local_area` no longer starts the variable recommendations.** It always values from location and the building and land areas, whatever list it's given, so like `multi_mra` it doesn't need the reduced list; a group running only tree models and `local_area` now skips the recommendations step.
+
 ## [0.8.0] - 2026-12-17
 
 ### ⚠️ Behavior changes
