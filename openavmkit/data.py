@@ -2318,7 +2318,8 @@ def _get_frontage_shapes_osm(
 _STREETS_CACHE_PATH = "in/osm/streets.parquet"
 _STREETS_SIG_PATH = "in/osm/streets.signature.json"
 # Raise this when the street calculation changes, so that older caches are rebuilt.
-# 2: two-way streets are counted once. Before, their frontage was doubled.
+# 2: two-way streets are counted once (before, their frontage was doubled), and streets
+#    are split where their name or type changes.
 _STREETS_VERSION = 2
 
 
@@ -2502,10 +2503,14 @@ def _enrich_df_streets(
     t.start("load street")
     G = osm_download_with_retries(
         lambda: ox.graph_from_bbox(
-            bbox=(west, south, east, north), network_type="all", custom_filter=custom_filter
+            bbox=(west, south, east, north), network_type="all", custom_filter=custom_filter, simplify=False
         ),
         "streets",
     )
+    # Join the pieces of each street between intersections, but never across a change of
+    # name or type. OSMnx would give the joined piece every name and type in no fixed
+    # order, so all of it went to one of them, and not the same one on every run.
+    G = ox.simplify_graph(G, edge_attrs_differ=["name", "highway"])
     t.stop("load street")
     log_mem("load street")
     if verbose:
