@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
   - Frontage is measured by length. Every ray counted as a full `spacing`, which was too much on curves.
   - `osm_road_face_*` is the way the lot faces its street. It was about 45 degrees off, and could be opposite for lots west of a street.
   - `max_ray_length` is used. Rays were always 25 m.
+  - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
   - A streets cache made with other units or settings is rebuilt.
 
 ### Fixed

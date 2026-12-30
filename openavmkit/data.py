@@ -2323,7 +2323,8 @@ _STREETS_SIG_PATH = "in/osm/streets.signature.json"
 # 2: two-way streets are counted once (before, their frontage was doubled), and streets
 #    are split where their name or type changes.
 # 3: divided roads are counted once, streets that change type along a parcel are counted
-#    whole, curves are measured by length, and road_face is right.
+#    whole, curves are measured by length, road_face is right, and unclassified roads rank
+#    above residential and service roads.
 _STREETS_VERSION = 3
 
 
@@ -2858,16 +2859,18 @@ def _enrich_df_streets(
     # ---- rank, dedupe, slot & pivot up to 4 frontages ----
     t.start("pivot")
 
-    # 1) assign type_rank once
+    # 1) assign type_rank once. In OpenStreetMap, "unclassified" is a minor public road,
+    # just below tertiary, not one whose type is unknown. "service" includes alleys,
+    # driveways and parking aisles.
     priority = {
         "motorway": 0,
         "trunk": 1,
         "primary": 2,
         "secondary": 3,
         "tertiary": 4,
-        "residential": 5,
-        "service": 6,
-        "unclassified": 7,
+        "unclassified": 5,
+        "residential": 6,
+        "service": 7,
     }
     agg["type_rank"] = agg["road_type"].map(priority).fillna(99).astype(int)
 

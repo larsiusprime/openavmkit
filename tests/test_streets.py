@@ -167,3 +167,12 @@ def test_a_cache_in_other_units_is_not_used(block):
     front(block)
     out = data._enrich_df_streets(block, {"locality": {"units": "imperial"}})
     assert out["frontage_ft_1"].iloc[0] == pytest.approx(SIDE * 3.28084, abs=7)
+
+
+def test_streets_are_ranked_by_type(tmp_path, monkeypatch):
+    """Not by frontage, which is the same here. In OpenStreetMap, unclassified is a minor public road."""
+    lot = build(tmp_path, monkeypatch, {
+        "South": ("service", False, [(-FAR, A), (SIDE + FAR, A)]), "North": ("residential", False, [(-FAR, B), (SIDE + FAR, B)]),
+        "West": ("unclassified", False, [(A, 0.1 - GAP / 2), (A, SIDE + GAP / 2)]), "East": ("tertiary", False, [(B, 0.1 - GAP / 2), (B, SIDE + GAP / 2)]),
+    })
+    assert [kind for kind, _, _ in front(lot).values()] == ["tertiary", "unclassified", "residential", "service"]
