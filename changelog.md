@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 - **Street frontage on two-way streets is no longer doubled.** `data.process.enrich.streets` gets its streets from an OpenStreetMap graph that holds a two-way street once per direction, and it measured from both copies: a 60 ft lot had 120 ft of frontage on a two-way street, and 60 ft on a one-way one. Each street is now measured once. **What changes:** on two-way streets, `frontage_*`, `osm_frontage_*` and `osm_total_frontage_*` are half what they were, `depth_*` is double, and `land_area_somers_ft` changes to match; one-way streets stay the same. Which street comes first can also change where one-way and two-way streets of the same class meet. Streets cached with a signature (`in/osm/streets.signature.json`) are rebuilt on the next run, which can take a while. For a cache with no signature, delete `in/osm/streets.parquet` yourself. Models that use these fields need to be retrained.
 - **Streets are split where their name or type changes, and the same data gives the same frontage every time.** Where a street changed name or type between two intersections, all of it was given one of the names and one of the types, picked in no fixed order, so two identical runs could differ. Each part now has its own.
 
+### Fixed
+
+- **Street enrichment no longer crashes on small or metric localities.** It failed with a `KeyError` when no parcel had as many as four streets, when no parcel was near a street at all, and in every locality with `locality.units` set to `metric`. All the street columns are now always there: slots with no street have 0 frontage and an `UNKNOWN` name and type. `land_area_somers_ft` is in feet in metric localities too.
+
 ## [0.8.0] - 2026-12-17
 
 ### ⚠️ Behavior changes

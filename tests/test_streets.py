@@ -90,3 +90,29 @@ def test_a_cache_from_an_older_calculation_is_rebuilt(block):
         json.dump(signature, f)
     assert data._enrich_df_streets(block, SETTINGS).iloc[0]["osm_total_frontage_m"] == pytest.approx(4 * SIDE, abs=4)
     assert os.path.exists(data._STREETS_CACHE_PATH)
+
+
+@pytest.mark.parametrize("units", ["imperial", "metric"])
+@pytest.mark.parametrize("streets", [0, 1, 4])
+def test_the_columns_do_not_depend_on_how_many_streets_there_are(tmp_path, monkeypatch, capsys, streets, units):
+    far = 80.0  # out of reach, so that there is always a network
+    sides = {
+        "South": [(-FAR, A), (SIDE + FAR, A)], "North": [(-FAR, B), (SIDE + FAR, B)],
+        "West": [(A, 0.1 - GAP / 2), (A, SIDE + GAP / 2)], "East": [(B, 0.1 - GAP / 2), (B, SIDE + GAP / 2)],
+    }
+    lines = dict(list(sides.items())[:streets]) | {"Far": [(-FAR, -far), (SIDE + FAR, -far)]}
+    lot = build(tmp_path, monkeypatch, {k: ("residential", False, v) for k, v in lines.items()})
+    settings = {"locality": {"units": units}, "data": {"process": {"enrich": {"streets": {"enabled": True}}}}}
+    out = data.enrich_df_streets(lot, settings)
+    assert ("No parcel is close enough" in capsys.readouterr().out) == (streets == 0)
+
+    unit, per_m = ("ft", 3.28084) if units == "imperial" else ("m", 1.0)
+    row = out.iloc[0]
+    for i in range(1, 5):
+        there = i <= streets
+        assert row[f"frontage_{unit}_{i}"] == pytest.approx(SIDE * per_m if there else 0, abs=2 * per_m)
+        assert (row[f"osm_road_type_{i}"], row[f"osm_road_name_{i}"] in sides) == (("residential", True) if there else ("UNKNOWN", False))
+        assert {f"depth_{unit}_{i}", f"dist_to_road_{unit}_{i}", f"osm_road_face_{i}", f"osm_road_angle_{i}"} <= set(out)
+    assert row[f"osm_total_frontage_{unit}"] == pytest.approx(streets * SIDE * per_m, abs=8 * per_m)
+    # in feet for both: a 197 ft lot, 197 ft deep, is worth more than its frontage at the standard 100 ft depth
+    assert row["land_area_somers_ft"] == pytest.approx(data.get_size_in_somers_units_ft(SIDE * 3.28084, SIDE * 3.28084) if streets else 0, abs=10)

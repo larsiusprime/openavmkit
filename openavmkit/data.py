@@ -748,9 +748,11 @@ def enrich_df_streets(
             df_in, settings, spacing, max_ray_length, network_buffer, verbose
         )
 
-        # add somers unit land size normalization using frontage & depth
+        # add somers unit land size normalization using frontage & depth, in feet whatever the locality's unit
+        unit = get_short_distance_unit(settings)
+        to_ft = 1.0 if unit == "ft" else 3.28084
         df_out["land_area_somers_ft"] = get_size_in_somers_units_ft(
-            df_out["frontage_ft_1"], df_out["depth_ft_1"]
+            df_out[f"frontage_{unit}_1"] * to_ft, df_out[f"depth_{unit}_1"] * to_ft
         )
     else:
         df_out = df_in
@@ -2675,8 +2677,8 @@ def _enrich_df_streets(
         print(f"T block = {t.get('block'):.0f}s")
 
     if ray_par.empty:
-        print(f"Ray par is empty, return early")
-        return df_in
+        print("No parcel is close enough to a street to front on it, so all street frontage is 0.")
+        return _finish_df_streets(df_in.copy(), settings)
 
     t.start("dist")
 
@@ -2977,13 +2979,23 @@ def _finish_df_streets(df: gpd.GeoDataFrame, settings: dict) -> gpd.GeoDataFrame
         suffix = "_m"
 
     stubs = ["frontage", "depth", "dist_to_road"]
+
+    # There is a slot only if some parcel has that many streets. Add the others, empty,
+    # so that a small area has the same columns as a large one.
+    for i in range(1, 5):
+        for stub in [*stubs, "road_angle"]:
+            if f"{stub}_{i}" not in df:
+                df[f"{stub}_{i}"] = np.nan
+        for stub in _STREET_TEXT_STUBS:
+            if f"{stub}_{i}" not in df:
+                df[f"{stub}_{i}"] = None
+
     for stub in stubs:
         for i in range(1, 5):
             col = f"{stub}_{i}"
-            if col in df:
-                df[col] = df[col].fillna(0.0) * conversion_mult
-                df.rename(columns={col: f"{stub}{suffix}_{i}"}, inplace=True)
-                print(f"renaming FROM: ({col}) TO: ({stub}{suffix}_{i})")
+            df[col] = df[col].fillna(0.0) * conversion_mult
+            df.rename(columns={col: f"{stub}{suffix}_{i}"}, inplace=True)
+            print(f"renaming FROM: ({col}) TO: ({stub}{suffix}_{i})")
 
     df[f"osm_total_frontage{suffix}"] = (
         df[f"frontage{suffix}_1"].fillna(0.0)
