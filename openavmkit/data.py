@@ -2317,6 +2317,9 @@ def _get_frontage_shapes_osm(
 
 _STREETS_CACHE_PATH = "in/osm/streets.parquet"
 _STREETS_SIG_PATH = "in/osm/streets.signature.json"
+# Raise this when the street calculation changes, so that older caches are rebuilt.
+# 2: two-way streets are counted once. Before, their frontage was doubled.
+_STREETS_VERSION = 2
 
 
 def _read_streets_signature() -> dict | None:
@@ -2376,6 +2379,7 @@ def _enrich_df_streets(
     bounds = df_in.total_bounds
 
     signature = {
+        "version": _STREETS_VERSION,
         "rows": len(df_in),
         "bounds": {
             "minx": bounds[0],
@@ -2508,6 +2512,9 @@ def _enrich_df_streets(
         print(f"T load street = {t.get('load street'):.0f}s")
 
     t.start("edges")
+    # A two-way street is in the graph once per direction, over the same ground. Keep
+    # each stretch once, or its rays, and so its frontage, are counted twice.
+    G = ox.convert.to_undirected(G)
     edges = ox.graph_to_gdfs(G, nodes=False, edges=True)[
         ["geometry", "name", "highway", "osmid"]
     ]
