@@ -116,3 +116,54 @@ def test_the_columns_do_not_depend_on_how_many_streets_there_are(tmp_path, monke
     assert row[f"osm_total_frontage_{unit}"] == pytest.approx(streets * SIDE * per_m, abs=8 * per_m)
     # in feet for both: a 197 ft lot, 197 ft deep, is worth more than its frontage at the standard 100 ft depth
     assert row["land_area_somers_ft"] == pytest.approx(data.get_size_in_somers_units_ft(SIDE * 3.28084, SIDE * 3.28084) if streets else 0, abs=10)
+
+
+WAY = {"South": ("primary", False, [(-FAR, A), (SIDE + FAR, A)])}
+
+
+def front(lot, settings=SETTINGS, **more):
+    out = data._enrich_df_streets(lot, settings, **more).iloc[0]
+    return {out[f"osm_road_name_{i}"]: (out[f"osm_road_type_{i}"], out[f"frontage_m_{i}"], out[f"osm_road_face_{i}"]) for i in range(1, 5) if out[f"frontage_m_{i}"] > 0}
+
+
+@pytest.mark.parametrize("gap", [6.0, 12.0])
+def test_a_divided_road_is_counted_once(tmp_path, monkeypatch, gap):
+    """Both halves are within reach of the lot. They meet nowhere, and run opposite ways."""
+    near = [(SIDE + FAR, A), (-FAR, A)]
+    far = [(-FAR, A - gap), (SIDE + FAR, A - gap)]
+    # a way can't have the name of another in ``lines``, so give the halves theirs afterward
+    lot = build(tmp_path, monkeypatch, {"Grand 1": ("primary", True, near), "Grand 2": ("primary", True, far)})
+    text = (tmp_path / "net.osm").read_text()
+    assert front(lot).keys() == {"Grand 1", "Grand 2"}  # two streets, if they have two names
+    (tmp_path / "net.osm").write_text(text.replace("Grand 1", "Grand").replace("Grand 2", "Grand"))
+    os.remove(data._STREETS_CACHE_PATH)
+    assert front(lot) == {"Grand": ("primary", pytest.approx(SIDE, abs=2), "S")}
+
+
+def test_a_street_that_changes_type_along_a_lot_keeps_all_its_frontage(tmp_path, monkeypatch):
+    lot = build(tmp_path, monkeypatch, {"One": ("residential", False, [(-FAR, A), (20.0, A)]), "Two": ("tertiary", False, [(20.0, A), (SIDE + FAR, A)])})
+    text = (tmp_path / "net.osm").read_text()
+    (tmp_path / "net.osm").write_text(text.replace('"One"', '"Elm"').replace('"Two"', '"Elm"'))
+    assert front(lot) == {"Elm": ("tertiary", pytest.approx(SIDE, abs=2), "S")}
+
+
+def test_a_line_with_many_points_has_the_same_frontage(tmp_path, monkeypatch):
+    """Curves are drawn with points close together. Points every 0.6 m used to count as a meter each."""
+    points = [(-FAR + 0.6 * i, A) for i in range(int((SIDE + 2 * FAR) / 0.6) + 1)]
+    lot = build(tmp_path, monkeypatch, {"South": ("primary", False, points)})
+    assert front(lot)["South"][1] == pytest.approx(SIDE, abs=2)
+
+
+@pytest.mark.parametrize("reach, found", [(8.0, False), (25.0, True), (60.0, True)])
+def test_rays_are_as_long_as_asked(tmp_path, monkeypatch, reach, found):
+    assert bool(front(build(tmp_path, monkeypatch, WAY), max_ray_length=reach)) == found
+
+
+def test_a_lot_faces_its_street(block):
+    assert {name: face for name, (_, _, face) in front(block).items()} == {"South": "S", "North": "N", "West": "W", "East": "E"}
+
+
+def test_a_cache_in_other_units_is_not_used(block):
+    front(block)
+    out = data._enrich_df_streets(block, {"locality": {"units": "imperial"}})
+    assert out["frontage_ft_1"].iloc[0] == pytest.approx(SIDE * 3.28084, abs=7)
