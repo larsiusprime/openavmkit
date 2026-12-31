@@ -748,9 +748,11 @@ def enrich_df_streets(
             df_in, settings, spacing, max_ray_length, network_buffer, verbose
         )
 
-        # add somers unit land size normalization using frontage & depth
+        # add somers unit land size normalization using frontage & depth, in feet whatever the locality's unit
+        unit = get_short_distance_unit(settings)
+        to_ft = 1.0 if unit == "ft" else 3.28084
         df_out["land_area_somers_ft"] = get_size_in_somers_units_ft(
-            df_out["frontage_ft_1"], df_out["depth_ft_1"]
+            df_out[f"frontage_{unit}_1"] * to_ft, df_out[f"depth_{unit}_1"] * to_ft
         )
     else:
         df_out = df_in
@@ -2320,7 +2322,10 @@ _STREETS_SIG_PATH = "in/osm/streets.signature.json"
 # Raise this when the street calculation changes, so that older caches are rebuilt.
 # 2: two-way streets are counted once (before, their frontage was doubled), and streets
 #    are split where their name or type changes.
-_STREETS_VERSION = 2
+# 3: divided roads are counted once, streets that change type along a parcel are counted
+#    whole, curves are measured by length, road_face is right, and unclassified roads rank
+#    above residential and service roads.
+_STREETS_VERSION = 3
 
 
 def _read_streets_signature() -> dict | None:
@@ -2368,6 +2373,31 @@ def _fill_street_text_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _same_street_first(hits: pd.DataFrame, lines: np.ndarray, names: list) -> np.ndarray:
+    """Whether each ray crosses its own street again on the way to the parcel it hits.
+
+    ``hits`` has each ray's geometry, road_idx and distance to the parcel. ``lines`` and
+    ``names`` are the streets by road_idx. One with no name (None) is only compared with itself.
+    """
+    out = np.zeros(len(hits), dtype=bool)
+    idx = hits["road_idx"].to_numpy().astype(int)
+    distance = hits["distance"].to_numpy()
+    ends = shapely.get_coordinates(hits.geometry.values).reshape(-1, 2, 2)
+    start, step = ends[:, 0], ends[:, 1] - ends[:, 0]
+    step = step / np.hypot(step[:, 0], step[:, 1])[:, None]
+    # from a meter out, so that a ray doesn't meet the line it starts on
+    far = np.flatnonzero(distance > 1.0)
+    paths = shapely.linestrings(
+        np.stack([start[far] + step[far], start[far] + step[far] * distance[far, None]], axis=1)
+    )
+    ray, line = STRtree(lines).query(paths, predicate="intersects")
+    codes = pd.factorize(pd.Series(names, dtype="object"))[0]  # -1 for None
+    mine = idx[far[ray]]
+    same = (mine == line) | ((codes[mine] == codes[line]) & (codes[mine] >= 0))
+    out[far[ray[same]]] = True
+    return out
+
+
 def _enrich_df_streets(
     df_in: gpd.GeoDataFrame,
     settings: dict,
@@ -2381,6 +2411,10 @@ def _enrich_df_streets(
 
     signature = {
         "version": _STREETS_VERSION,
+        "units": get_short_distance_unit(settings),
+        "spacing": spacing,
+        "max_ray_length": max_ray_length,
+        "network_buffer": network_buffer,
         "rows": len(df_in),
         "bounds": {
             "minx": bounds[0],
@@ -2545,6 +2579,10 @@ def _enrich_df_streets(
     if verbose:
         print(f"T edges = {t.get('edges'):.0f}s")
 
+    # what makes two edges the same street, for _same_street_first
+    street_ids = edges["road_name"].where(edges["road_name"].notna(), None).tolist()
+    street_lines = edges.geometry.values
+
     # fill missing road names with the OSM id field:
     edges["road_name"] = edges["road_name"].fillna(edges["osmid"])
 
@@ -2554,24 +2592,20 @@ def _enrich_df_streets(
     )
 
     # ---- helper for single-edge rays ----
-    def _rays_from_edge(geom, rid, rname, rtype, spacing=spacing, max_ray_length=25.0):
+    def _rays_from_edge(geom, rid, rname, rtype, spacing=spacing, max_ray_length=max_ray_length):
 
-        # 1) inject new vertices every `spacing` metres
+        # A ray from the middle of each piece, up to `spacing` metres long. The ray stands
+        # for the length of its piece: on a curve, pieces are shorter than `spacing`.
         dens = shapely.segmentize(geom, spacing)
-
-        # 2) pull out coords
         coords = list(dens.coords)
-        if len(coords) < 3:
-            return []
 
         _out = []
-        # skip first & last point, so i in [1 .. len(coords)-2]
-        for i in range(1, len(coords) - 1):
-            (_ox, _oy) = coords[i]
-            (x0, y0), (x1, y1) = coords[i - 1], coords[i + 1]
-            # estimate tangent from prev->next
+        for (x0, y0), (x1, y1) in zip(coords[:-1], coords[1:]):
             dx, dy = x1 - x0, y1 - y0
             norm = math.hypot(dx, dy)
+            if norm == 0:
+                continue
+            _ox, _oy = (x0 + x1) / 2, (y0 + y1) / 2
             nx, ny = -dy / norm, dx / norm  # unit-normal
 
             for sign in (+1, -1):
@@ -2582,6 +2616,7 @@ def _enrich_df_streets(
                         "road_idx": rid,
                         "road_name": rname,
                         "road_type": rtype,
+                        "length": norm,
                         "geometry": LineString([(_ox, _oy), (ex, ey)]),
                         "angle": math.atan2(ey - _oy, ex - _ox),
                     }
@@ -2675,8 +2710,8 @@ def _enrich_df_streets(
         print(f"T block = {t.get('block'):.0f}s")
 
     if ray_par.empty:
-        print(f"Ray par is empty, return early")
-        return df_in
+        print("No parcel is close enough to a street to front on it, so all street frontage is 0.")
+        return _finish_df_streets(df_in.copy(), settings)
 
     t.start("dist")
 
@@ -2776,6 +2811,10 @@ def _enrich_df_streets(
     # keep only the closest-hit per ray
     first_hits = ray_par.loc[ray_par.groupby("ray_id")["distance"].idxmin()].copy()
 
+    # A divided road is two lines. A ray that crosses the other one before it gets to the
+    # parcel is dropped, or the parcel would be counted from both.
+    first_hits = first_hits[~_same_street_first(first_hits, street_lines, street_ids)]
+
     # now 'first_hits' has at most one row per ray (the nearest parcel)
     first_hits = first_hits.drop(columns=["ray_id"])
 
@@ -2796,26 +2835,22 @@ def _enrich_df_streets(
 
     # ---- aggregate frontages ----
     t.start("agg")
+    # Average directions as vectors: the average of just under and just over 180 degrees is
+    # 180, not 0.
+    ray_par["x"] = np.cos(ray_par["angle"]) * ray_par["length"]
+    ray_par["y"] = np.sin(ray_par["angle"]) * ray_par["length"]
     agg = (
         ray_par.groupby(["key", "road_name", "road_type"])
         .agg(
-            count_rays=("distance", "count"),
+            frontage=("length", "sum"),
             min_distance=("distance", "min"),
-            mean_angle=("angle", "mean"),
+            x=("x", "sum"),
+            y=("y", "sum"),
         )
         .reset_index()
     )
     ray_par = None
 
-    agg["frontage"] = agg["count_rays"] * spacing
-
-    # approximate depth via area/frontage
-    areas = df[["key"]].copy()
-    areas["area"] = df.geometry.area
-    agg = agg.merge(areas, on="key", how="left")
-    areas = None
-
-    agg["depth"] = agg["area"] / agg["frontage"]
     t.stop("agg")
     log_mem("agg")
     if verbose:
@@ -2824,27 +2859,41 @@ def _enrich_df_streets(
     # ---- rank, dedupe, slot & pivot up to 4 frontages ----
     t.start("pivot")
 
-    # 1) assign type_rank once
+    # 1) assign type_rank once. In OpenStreetMap, "unclassified" is a minor public road,
+    # just below tertiary, not one whose type is unknown. "service" includes alleys,
+    # driveways and parking aisles.
     priority = {
         "motorway": 0,
         "trunk": 1,
         "primary": 2,
         "secondary": 3,
         "tertiary": 4,
-        "residential": 5,
-        "service": 6,
-        "unclassified": 7,
+        "unclassified": 5,
+        "residential": 6,
+        "service": 7,
     }
     agg["type_rank"] = agg["road_type"].map(priority).fillna(99).astype(int)
 
-    # 2) sort then drop duplicates by (key,road_name), keeping best
-    # NOTE: since we were aggregating on key/road_idx/road_name/road_type, but here only on key/road_name, we have to be careful
-    # because it's possible that OTHER SEGMENTS of the same road that "front" on our parcel are still hanging around
-    # we make sure to de-duplicate correctly here by sorting on the highest frontage for cases of the identical road names/types
-    agg = agg.sort_values(
-        ["key", "road_name", "type_rank", "frontage", "min_distance"],
-        ascending=[True, True, True, False, True],
-    ).drop_duplicates(subset=["key", "road_name"], keep="first")
+    # 2) one row per (key, road_name). A street can change type along a parcel: it gets the
+    # highest type, and the frontage of all of it.
+    agg = agg.sort_values(["key", "road_name", "type_rank"])
+    agg = agg.groupby(["key", "road_name"], as_index=False).agg(
+        road_type=("road_type", "first"),
+        type_rank=("type_rank", "first"),
+        frontage=("frontage", "sum"),
+        min_distance=("min_distance", "min"),
+        x=("x", "sum"),
+        y=("y", "sum"),
+    )
+    agg["mean_angle"] = np.arctan2(agg.pop("y"), agg.pop("x"))
+
+    # approximate depth via area/frontage
+    areas = df[["key"]].copy()
+    areas["area"] = df.geometry.area
+    agg = agg.merge(areas, on="key", how="left")
+    areas = None
+
+    agg["depth"] = agg["area"] / agg["frontage"]
 
     # per key, aggregate the min distance and the max frontage:
     agg2 = (
@@ -2897,10 +2946,12 @@ def _enrich_df_streets(
         columns={"mean_angle": "road_angle", "min_distance": "dist_to_road"}
     )
 
-    directions = ["N", "NW", "W", "SW", "S", "SE", "E", "NE"]
+    # The way the parcel faces: back along the ray, toward the road. Angles run
+    # counterclockwise from east, and each direction is centered on its own.
+    directions = ["W", "SW", "S", "SE", "E", "NE", "N", "NW"]
 
     agg["road_face"] = agg["road_angle"].apply(
-        lambda x: directions[int((x + math.pi) / (2 * math.pi) * 8) % 8]
+        lambda x: directions[round(x / (2 * math.pi) * 8) % 8]
     )
 
     # 4) pivot into the _1 … _4 columns
@@ -2977,13 +3028,23 @@ def _finish_df_streets(df: gpd.GeoDataFrame, settings: dict) -> gpd.GeoDataFrame
         suffix = "_m"
 
     stubs = ["frontage", "depth", "dist_to_road"]
+
+    # There is a slot only if some parcel has that many streets. Add the others, empty,
+    # so that a small area has the same columns as a large one.
+    for i in range(1, 5):
+        for stub in [*stubs, "road_angle"]:
+            if f"{stub}_{i}" not in df:
+                df[f"{stub}_{i}"] = np.nan
+        for stub in _STREET_TEXT_STUBS:
+            if f"{stub}_{i}" not in df:
+                df[f"{stub}_{i}"] = None
+
     for stub in stubs:
         for i in range(1, 5):
             col = f"{stub}_{i}"
-            if col in df:
-                df[col] = df[col].fillna(0.0) * conversion_mult
-                df.rename(columns={col: f"{stub}{suffix}_{i}"}, inplace=True)
-                print(f"renaming FROM: ({col}) TO: ({stub}{suffix}_{i})")
+            df[col] = df[col].fillna(0.0) * conversion_mult
+            df.rename(columns={col: f"{stub}{suffix}_{i}"}, inplace=True)
+            print(f"renaming FROM: ({col}) TO: ({stub}{suffix}_{i})")
 
     df[f"osm_total_frontage{suffix}"] = (
         df[f"frontage{suffix}_1"].fillna(0.0)
