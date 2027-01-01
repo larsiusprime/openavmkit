@@ -34,6 +34,7 @@ import openavmkit.cleaning
 from dotenv import load_dotenv, find_dotenv
 
 from openavmkit.cleaning import clean_valid_sales, filter_invalid_sales
+from openavmkit import examples
 from openavmkit.cloud import cloud
 from openavmkit.data import (
     load_dataframe,
@@ -1452,6 +1453,33 @@ def write_parquet(df: pd.DataFrame, path: str):
     """
     
     openavmkit.data.write_parquet(df, path)
+
+
+def list_examples() -> list[str]:
+    """The example localities that `get_example` can download.
+
+    Returns
+    -------
+    list[str]
+        Their slugs, such as "us-nc-guilford"
+    """
+    return examples.list_examples()
+
+
+def get_example(locality: str, verbose: bool = False) -> None:
+    """Put an example locality's settings and data in its input folder. No account is needed.
+
+    Files that are already there are not downloaded again, and a file you changed is never replaced: delete it to get the
+    original back.
+
+    Parameters
+    ----------
+    locality : str
+        The example's slug: one of `list_examples`
+    verbose : bool, optional
+        If True, prints each file. Defaults to False.
+    """
+    examples.get_example(locality, "in", verbose=verbose)
 
 
 def cloud_sync(

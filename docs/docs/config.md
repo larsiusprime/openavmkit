@@ -40,13 +40,15 @@ AZURE_ACCESS=read_write
 AZURE_STORAGE_CONNECTION_STRING=<YOUR_AZURE_CONNECTION_STRING>
 ```
 
-If you're just getting started, you can use read-only anonymous access to a public Azure container:
+To read from a public Azure container, which needs no credentials, use read-only access:
 
 ```
 AZURE_ACCESS=read_only
 ```
 
-This will let you download the inputs for any of the public datasets provided by [The Center for Land Economics](https://landeconomics.org), which are hosted in an Azure container at `https://landeconomics.blob.core.windows.net/localities-public`. Point a locality's `cloud.json` at that URL (see below) and you can pull the data without any credentials. Note that you will be unable to upload your changes and outputs to containers that you have read-only access to.
+You can't upload your changes and outputs to a container that you have read-only access to.
+
+You don't need any of this for the example localities: `get_example` downloads them by itself. See [Smoke test with sample data](getting_started.md#smoke-test-with-sample-data).
 
 If you want to sync with your own cloud storage, you will need to set up your own hosting account and then provide the appropriate credentials in the `.env` file.
 
@@ -62,12 +64,12 @@ Cloud destinations are configured **per locality** in a `cloud.json` file alongs
 | `hf_repo_id`                     | `huggingface` | always       | The Hugging Face repository ID, e.g. `<your-org>/<your-repo>`.                                    |
 | `hf_revision`                    | `huggingface` | optional     | A specific revision/branch to pull from. Defaults to the repo's default branch.                   |
 
-Example `cloud.json` for a locality syncing with the public Center for Land Economics Azure container (read-only access, no credentials needed):
+Example `cloud.json` for a locality syncing with a public Azure container (read-only access, no credentials needed):
 
 ```json
 {
     "type": "azure",
-    "azure_storage_container_url": "https://landeconomics.blob.core.windows.net/localities-public"
+    "azure_storage_container_url": "https://<your-account>.blob.core.windows.net/<your-container>"
 }
 ```
 
