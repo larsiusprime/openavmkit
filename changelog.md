@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 ### New features
 
 - **Ensembles save each member's weight in every row.** The `ensemble/` folder has a new `weights_<subset>.csv`, with one column per member. A `median` takes each row from its middle model or models, so neighboring parcels can be explained by different ones, and nothing said which. Other output files are unchanged.
+- **Any model has a `clamp` setting: it can stop going past its training data.** A parcel unlike any sale was valued from whatever the model learned; a linear model extends its fitted line, which on a log model grows exponentially, and a county's run gave a 203,000 sq ft parcel (largest sale 11,546 sq ft) a value of $7.1 × 10^18, which the median ensemble kept because both linear models blew up. With `"clamp": true` on a model's entry, whatever its engine, each variable is capped at the range seen in training before predicting, and each prediction is kept between half the lowest and twice the highest sale price it was fit on. Multi-MRA also caps each location's own regression at that location's sales, and MRA and Multi-MRA contributions files get a `clamp` column for what the cap took off. Parcels inside the range are valued as before. Off by default. See [advanced_settings.md](docs/docs/advanced_settings.md#clamp--dont-extrapolate-past-the-training-data-per-model).
 
 ### Fixed
 
