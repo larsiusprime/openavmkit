@@ -1604,6 +1604,10 @@ def run_one_model(
 
     if ind_vars is None:
         raise ValueError(f"ind_vars not found for model {model_name}")
+    # From here on, every setting the entry omits comes from the "default" entry (docs/models_reference.md
+    # § 1.3). The engine and the variables are settled above: a model's engine is its own, and whether its
+    # variables are the default ones decides whether it gets the auto-reduced list.
+    entry = {**{k: v for k, v in default_entry.items() if k != "model"}, **entry}
     # De-duplicate with a DETERMINISTIC order: sorted() is independent of PYTHONHASHSEED, so the
     # feature column order (and thus XGBoost/LightGBM column-subsampling selections) is reproducible
     # across processes and separate invocations. Plain list(set(...)) is hash-ordered and was a

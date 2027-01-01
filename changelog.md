@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
   - `max_ray_length` is used. Rays were always 25 m.
   - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
   - A streets cache made with other units or settings is rebuilt.
+- **A model's entry takes every setting it omits from the `default` entry, as the docs say.** Only `ind_vars` was; `n_trials`, `interactions`, `locations`, `log`, `intercept`, `optimize_vars`, `use_gpu` and `categories` in `default` were ignored for any model with an entry of its own, even an empty one, which used the built-in value (50 trials, say). **What changes:** if your `default` entry has any of these, models with their own entries now use them. To keep a model as it was, set the built-in value in its own entry. A tree model whose `n_trials` changes is tuned again.
 
 ### New features
 

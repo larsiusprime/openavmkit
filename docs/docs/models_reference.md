@@ -139,7 +139,7 @@ This is the cleanest way to share `n_trials`, `ind_vars`, or `interactions` acro
 }
 ```
 
-All three tree-based models pick up the default `n_trials` and `ind_vars`.
+All three tree-based models pick up the default `n_trials` and `ind_vars`. Any other setting an entry omits is filled in the same way, except `model`: a model's engine is its own. A setting in the model's own entry wins, and replaces the default's whole value (a list or a dict isn't merged).
 
 ### 1.4 The `*` suffix — sales chasing toggle
 
