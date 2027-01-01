@@ -1,0 +1,1484 @@
+{
+    "locality": {
+        "__comment": "Metadata about the locality/jurisdiction itself",
+        "name": "City of Petersburg",
+        "county": "City of Petersburg",
+        "state": "VA",
+        "slug": "us-va-petersburgcity",
+        "units": "imperial",
+        "center": {
+            "latitude": 37.22725078472471,
+            "longitude": -77.40228060036787
+        }
+    },
+    "cloud": {
+        "type": "azure"
+    },
+    "data": {
+        "load": {
+            "__comment": "All tabular and shapefile data should be loaded here. You will reference these files elsewhere by the handles you define for them.",
+            "geo_parcels": {
+                "_comment1": "geo_parcels is always expected to exist, or an error will be raised",
+                "_comment2": "Source has ~573 duplicate PAR_IDs; dupes_universe drop is mandatory.",
+                "filename": "parcels.geoparquet",
+                "dupes": "$$ref.dupes_universe",
+                "load": {
+                    "key": "PAR_ID"
+                }
+            },
+            "cama_parcels": {
+                "filename": "petersburg-dbo-cama-fix.parquet",
+                "dupes": "$$ref.dupes_universe",
+                "load": {
+                    "key": "Parcel",
+                    "address": "Street_Name_and_Number",
+                    "assr_market_value": "Total_Value",
+                    "assr_land_value": "Land_Value",
+                    "assr_impr_value": "Improvement_Value",
+                    "deed_book": "Deed_Book",
+                    "deed_page": "Deed_Page",
+                    "deed_book_and_page": "Document",
+                    "bldg_area_finished_sqft": "Finished_Square_Feet",
+                    "bldg_year_built": "Year_Built",
+                    "__comment_effective_year": "Source column 'Effective_Age' actually stores a year, not an age.",
+                    "bldg_effective_year_built": "Effective_Age",
+                    "bldg_quality_num": [
+                        "Quality",
+                        "float"
+                    ],
+                    "bldg_fireplaces": "Fireplace",
+                    "bldg_foundation": "Foundation",
+                    "bldg_heat_type": "Heat_Type",
+                    "bldg_rooms_bath_full": "Baths",
+                    "bldg_rooms_bath_half": "Half_Baths",
+                    "bldg_rooms_bed": "Bedrooms",
+                    "bldg_rooms_total": "Rooms",
+                    "bldg_stories": "Stories",
+                    "bldg_roof_type": "Roof_Type",
+                    "bldg_exterior_wall": "Exterior_Wall",
+                    "bldg_area_garage_attached": [
+                        "Attached_Garage",
+                        "float"
+                    ],
+                    "bldg_area_garage_detached": [
+                        "Detached_Garage",
+                        "float"
+                    ],
+                    "bldg_area_porch_enclosed": [
+                        "Enclosed_Porch",
+                        "float"
+                    ],
+                    "bldg_area_porch_open": [
+                        "Open_Porch",
+                        "float"
+                    ],
+                    "city": "City",
+                    "planning_jurisdiction": "City",
+                    "ward": "City_Ward",
+                    "subdivision": "Subdivision",
+                    "subdivision_name": "Subdivision_Name",
+                    "neighborhood": "Assessment_Neighborhood",
+                    "school_elementary": "Elementary_School",
+                    "school_middle": "Middle_School",
+                    "school_high": "High_School",
+                    "utilities": "Utilities",
+                    "opportunity_zone": "Opportunity_Zone",
+                    "historic_local": "Local_Historic_District",
+                    "historic_national": "National_Historic_District",
+                    "street": "StreetName",
+                    "depth_ft": "Lot_Depth",
+                    "frontage_ft": "Lot_Front"
+                },
+                "calc": {
+                    "land_area_sqft": [
+                        "*",
+                        "Legal_Acres",
+                        43560
+                    ],
+                    "enterprise_zone": [
+                        "?",
+                        [
+                            "==",
+                            "Enterprise_Zone",
+                            "str:Yes"
+                        ]
+                    ],
+                    "property_use": [
+                        "join",
+                        [
+                            "values",
+                            "Property_Use_Number",
+                            "Property_Use_Name"
+                        ],
+                        "str: "
+                    ],
+                    "state_class": [
+                        "join",
+                        [
+                            "values",
+                            "State_Class",
+                            "State_Class_Name"
+                        ],
+                        "str: "
+                    ],
+                    "state_class_code": [
+                        "set",
+                        "State_Class"
+                    ],
+                    "__renovation_years": "Effective_Age and Year_Built are both stored as YEARS in this dataset. Their delta is the assessor's depreciation/condition adjustment: positive values mean the building has been renovated (younger effective age than actual age). Petersburg has no Condition column, so this is the closest proxy.",
+                    "bldg_renovation_years": [
+                        "-",
+                        "Effective_Age",
+                        "Year_Built"
+                    ],
+                    "__bldg_ac_num": "Source 'AC' is a percent-occupancy string like '100%'/'50%'/'' (blank). Parse into bldg_ac_num: strip the %, route blanks/NaN to NaN (asfloat can't parse ''), cast to float, divide by 100 -> a 0-1 numeric fraction. We deliberately do NOT load a categorical 'bldg_ac' (the settings template defaults bldg_ac to categorical); the numeric lives under the _num convention, like bldg_quality_num. The calc reads the unmapped source column 'AC' directly (same pattern as land_area_sqft reading 'Legal_Acres').",
+                    "bldg_ac_num": [
+                        "/",
+                        ["asfloat", ["fillempty", ["replace", "AC", {"%": ""}], "str:nan"]],
+                        100
+                    ]
+                }
+            },
+            "cama_sales": {
+                "__comment": "Most recent sale per parcel. Petersburg's CAMA also encodes up to 2 prior sales inline (Sale_Date_2/_3, Sale_Price_2/_3, etc.); see cama_sales_2 and cama_sales_3 below.",
+                "filename": "petersburg-dbo-cama-fix.parquet",
+                "dupes": "$$ref.dupes_sales",
+                "load": {
+                    "key": "Parcel",
+                    "sale_date": [
+                        "Sale_Date",
+                        "datetime",
+                        "%m/%d/%Y"
+                    ],
+                    "sale_price": "Sale_Price",
+                    "sale_type": "Sale_Type",
+                    "deed_book_and_page": "Document",
+                    "_bldg_year_built_for_calc": "Year_Built",
+                    "_bldg_area_finished_sqft_for_calc": "Finished_Square_Feet"
+                },
+                "calc": {
+                    "sale_num": [
+                        "set",
+                        1
+                    ],
+                    "__valid_sale_note": "Petersburg sale-type code key (best inference): Q=qualified open-market, 00=qualified open-market, L=land/vacant qualified. Other codes (X=non-arms-length exchange, G=gift, M=multi-parcel, F=family, S=short, A=auction, NC=no-consideration, DT=deed-in-lieu, etc.) are excluded.",
+                    "valid_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                ">",
+                                "sale_price",
+                                0
+                            ],
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "Q",
+                                    "00",
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "vacant_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "key_sale": [
+                        "join",
+                        [
+                            "values",
+                            "Parcel",
+                            "Document",
+                            [
+                                "asstr",
+                                [
+                                    "datetimestr",
+                                    "Sale_Date",
+                                    "str:%m/%d/%Y"
+                                ]
+                            ]
+                        ],
+                        "str:---"
+                    ]
+                }
+            },
+            "cama_sales_2": {
+                "__comment": "Second-most-recent sale, encoded inline as Sale_Date_2 / Sale_Price_2 / Sale_Type_2 / Document_2.",
+                "filename": "petersburg-dbo-cama-fix.parquet",
+                "dupes": "$$ref.dupes_sales",
+                "load": {
+                    "key": "Parcel",
+                    "sale_date": [
+                        "Sale_Date_2",
+                        "datetime",
+                        "%m/%d/%Y"
+                    ],
+                    "sale_price": "Sale_Price_2",
+                    "sale_type": "Sale_Type_2",
+                    "deed_book_and_page": "Document_2",
+                    "_bldg_year_built_for_calc": "Year_Built",
+                    "_bldg_area_finished_sqft_for_calc": "Finished_Square_Feet"
+                },
+                "calc": {
+                    "sale_num": [
+                        "set",
+                        2
+                    ],
+                    "valid_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                ">",
+                                "sale_price",
+                                0
+                            ],
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "Q",
+                                    "00",
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "vacant_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "key_sale": [
+                        "join",
+                        [
+                            "values",
+                            "Parcel",
+                            "Document_2",
+                            [
+                                "asstr",
+                                [
+                                    "datetimestr",
+                                    "Sale_Date_2",
+                                    "str:%m/%d/%Y"
+                                ]
+                            ]
+                        ],
+                        "str:---"
+                    ]
+                }
+            },
+            "cama_sales_3": {
+                "__comment": "Third-most-recent sale, encoded inline as Sale_Date_3 / Sale_Price_3 / Sale_Type_3 / Document_3.",
+                "filename": "petersburg-dbo-cama-fix.parquet",
+                "dupes": "$$ref.dupes_sales",
+                "load": {
+                    "key": "Parcel",
+                    "sale_date": [
+                        "Sale_Date_3",
+                        "datetime",
+                        "%m/%d/%Y"
+                    ],
+                    "sale_price": "Sale_Price_3",
+                    "sale_type": "Sale_Type_3",
+                    "deed_book_and_page": "Document_3",
+                    "_bldg_year_built_for_calc": "Year_Built",
+                    "_bldg_area_finished_sqft_for_calc": "Finished_Square_Feet"
+                },
+                "calc": {
+                    "sale_num": [
+                        "set",
+                        3
+                    ],
+                    "valid_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                ">",
+                                "sale_price",
+                                0
+                            ],
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "Q",
+                                    "00",
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "vacant_sale": [
+                        "?",
+                        [
+                            "and",
+                            [
+                                "isin",
+                                "sale_type",
+                                [
+                                    "L"
+                                ]
+                            ]
+                        ]
+                    ],
+                    "key_sale": [
+                        "join",
+                        [
+                            "values",
+                            "Parcel",
+                            "Document_3",
+                            [
+                                "asstr",
+                                [
+                                    "datetimestr",
+                                    "Sale_Date_3",
+                                    "str:%m/%d/%Y"
+                                ]
+                            ]
+                        ],
+                        "str:---"
+                    ]
+                }
+            },
+            "downtown": {
+                "filename": "geo/downtown.parquet",
+                "dupes": "allow",
+                "load": {
+                    "name": "Location"
+                }
+            },
+            "geo_neighborhoods": {
+                "filename": "geo/assessment-neighborhoods.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_subdivisions": {
+                "filename": "geo/subdivisions.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_wards": {
+                "filename": "geo/wards.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_zoning": {
+                "filename": "geo/zoning.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_flooding": {
+                "filename": "geo/flooding-hazard.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_parks": {
+                "filename": "geo/parks-conserved-areas.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "geo_school_elem": {
+                "filename": "geo/elementary-school-zone.geoparquet",
+                "dupes": "allow",
+                "load": {}
+            },
+            "redev_neighborhoods": {
+                "__comment": "Precomputed flag: pct_new>=2% AND pct_old>=40% per neighborhood (calc engine has no group-by aggregation, so we precompute and join via ref_tables). Regenerate via the helper script in this folder when the universe changes materially.",
+                "filename": "redev_neighborhoods.csv",
+                "dupes": "allow",
+                "load": {
+                    "neighborhood": [
+                        "neighborhood",
+                        "string"
+                    ],
+                    "is_redev_neighborhood": [
+                        "is_redev_neighborhood",
+                        "boolean",
+                        "na_false"
+                    ]
+                }
+            },
+            "inferred_teardown_sales": {
+                "__comment": "Sales detected as likely teardowns from CAMA history (today's Year_Built > sale_year, gap <= 5 years = high-confidence band only). Validated against improved-sale PPLF: teardowns sit at ~24% of improved $/sqft of land — clean land-only signal. Regenerate via `python in/derive_teardowns.py` after CAMA refresh.",
+                "filename": "inferred_teardown_sales.csv",
+                "dupes": "$$ref.dupes_sales",
+                "load": {
+                    "key": [
+                        "key",
+                        "string"
+                    ],
+                    "sale_date": [
+                        "sale_date",
+                        "datetime",
+                        "%Y-%m-%d"
+                    ],
+                    "sale_price": [
+                        "sale_price",
+                        "float"
+                    ],
+                    "sale_type": [
+                        "sale_type",
+                        "string"
+                    ],
+                    "deed_book_and_page": [
+                        "deed_book_and_page",
+                        "string"
+                    ],
+                    "is_teardown_sale": [
+                        "is_teardown_sale",
+                        "float"
+                    ]
+                },
+                "calc": {
+                    "__": "These rows are pre-vetted teardown sales (the derivation script already filtered for high-confidence gap<=5y). Mark them all valid + vacant at load time so the merge + post-merge filter doesn't drop them. sale_num=2 distinguishes them from primary cama_sales (sale_num=1). key_sale must mirror cama_sales' format (parcel---deed---date) so dupes-resolution on key_sale correctly identifies the slot-1 teardowns that overlap with cama_sales.",
+                    "valid_sale": [
+                        "set",
+                        true
+                    ],
+                    "vacant_sale": [
+                        "set",
+                        true
+                    ],
+                    "sale_num": [
+                        "set",
+                        2
+                    ],
+                    "key_sale": [
+                        "join",
+                        [
+                            "values",
+                            "key",
+                            "deed_book_and_page",
+                            [
+                                "asstr",
+                                [
+                                    "datetimestr",
+                                    "sale_date",
+                                    "str:%m/%d/%Y"
+                                ]
+                            ]
+                        ],
+                        "str:---"
+                    ]
+                }
+            },
+            "zoning_affordances": {
+                "__comment": "Precomputed per-parcel zoning affordances from in/zoning_table.csv (Appendix B of the Petersburg City Code). Regenerate via `python in/zoning.py` when the parcels file or zoning rules change. The 'zoning' column is the normalized district code (R-1c -> R-1, b-2 -> B-2, blanks -> UNKNOWN); raw Zoning from the CAMA is kept separately if needed.",
+                "filename": "zoning_affordances.csv",
+                "dupes": "allow",
+                "load": {
+                    "key": [
+                        "key",
+                        "string"
+                    ],
+                    "zoning": [
+                        "zoning_normalized",
+                        "string"
+                    ],
+                    "zoning_max_units": [
+                        "zoning_max_units",
+                        "float"
+                    ],
+                    "zoning_buildable_sqft": [
+                        "zoning_buildable_sqft",
+                        "float"
+                    ],
+                    "zoning_max_height_ft": [
+                        "zoning_max_height_ft",
+                        "float"
+                    ],
+                    "zoning_max_stories": [
+                        "zoning_max_stories",
+                        "float"
+                    ],
+                    "zoning_conforming_area": [
+                        "zoning_conforming_area",
+                        "float"
+                    ],
+                    "zoning_conforming_width": [
+                        "zoning_conforming_width",
+                        "float"
+                    ],
+                    "zoning_special_review": [
+                        "zoning_special_review",
+                        "float"
+                    ]
+                }
+            }
+        },
+        "process": {
+            "__": "These operations actually assemble your data. 'merge' will assemble your base dataframes from your individual data sources, and 'enrich' will derive data that can be calculated from the base fields.",
+            "merge": {
+                "universe": [
+                    "cama_parcels"
+                ],
+                "sales": [
+                    "cama_sales",
+                    {
+                        "id": "inferred_teardown_sales",
+                        "how": "append",
+                        "dupes": "$$ref.dupes_sales"
+                    }
+                ],
+                "__sales": [
+                    {
+                        "id": "cama_sales_2",
+                        "how": "append",
+                        "dupes": "$$ref.dupes_sales"
+                    },
+                    {
+                        "id": "cama_sales_3",
+                        "how": "append",
+                        "dupes": "$$ref.dupes_sales"
+                    }
+                ]
+            },
+            "dupes": {
+                "universe": "$$ref.dupes_universe",
+                "sales": "$$ref.dupes_sales"
+            },
+            "invalid_sales": {
+                "__": "Drop sales that snuck through the valid_sale filter but are still clearly bad data. The valid_sale calc only accepts {Q,00,L}, so this layer mainly catches bargain-basement Q/00 sales that are likely not arms-length. Petersburg's bottom decile is dominated by 1500-2000 sqft houses coded as '00' (qualified open-market) selling for $5K-$25K — these are distressed/family/foreclosure transfers that the assessor failed to flag. Without a Condition column we can't distinguish severely distressed (real $5K sales) from non-arms-length, so we treat all improved sales below $25K as invalid. Tradeoff: we lose a small number of legitimate distressed sales.",
+                "enabled": true,
+                "filter": [
+                    "or",
+                    [
+                        "<",
+                        "sale_price",
+                        1000
+                    ],
+                    [
+                        "and",
+                        [
+                            "==",
+                            "vacant_sale",
+                            false
+                        ],
+                        [
+                            "<",
+                            "sale_price",
+                            25000
+                        ]
+                    ]
+                ]
+            },
+            "enrich": {
+                "distances": {
+                    "enabled": true,
+                    "downtown": {
+                        "enabled": true,
+                        "source": "downtown",
+                        "max_distance": 26400,
+                        "unit": "ft"
+                    },
+                    "golf_courses": {
+                        "osm": true,
+                        "enabled": true,
+                        "max_distance": 5280,
+                        "unit": "ft",
+                        "top_n": 20,
+                        "sort_by": "area"
+                    },
+                    "water": {
+                        "osm": true,
+                        "enabled": true,
+                        "max_distance": 5280,
+                        "unit": "ft"
+                    },
+                    "parks": {
+                        "osm": true,
+                        "enabled": true,
+                        "max_distance": 5280,
+                        "unit": "ft"
+                    },
+                    "rivers": {
+                        "osm": true,
+                        "enabled": true,
+                        "max_distance": 5280,
+                        "unit": "ft"
+                    }
+                },
+                "census": {
+                    "enabled": true,
+                    "fips": "51730"
+                },
+                "area_stats": {
+                    "locations": ["ward", "census_tract", "subdivision_name"],
+                    "fields": [
+                        "bldg_area_finished_sqft",
+                        "bldg_quality_num",
+                        "bldg_rooms_bath_full",
+                        "land_area_sqft",
+                        "bldg_effective_age_years",
+                        "sale_price",
+                        "bldg_exterior_wall"
+                    ],
+                    "stats": ["mean", "median", "std"],
+                    "categorical_stats": ["mode", "mode_frac"],
+                    "min_count": 5
+                },
+                "geometry": [
+                    "geo_neighborhoods",
+                    "geo_subdivisions",
+                    "geo_wards",
+                    "geo_zoning",
+                    "geo_flooding",
+                    "geo_parks",
+                    "geo_school_elem"
+                ],
+                "ref_tables": {
+                    "universe": [
+                        {
+                            "id": "redev_neighborhoods",
+                            "key_ref_table": "neighborhood",
+                            "key_target": "neighborhood",
+                            "add_fields": [
+                                "is_redev_neighborhood"
+                            ]
+                        },
+                        {
+                            "id": "zoning_affordances",
+                            "key_ref_table": "key",
+                            "key_target": "key",
+                            "add_fields": [
+                                "zoning",
+                                "zoning_max_units",
+                                "zoning_buildable_sqft",
+                                "zoning_max_height_ft",
+                                "zoning_max_stories",
+                                "zoning_conforming_area",
+                                "zoning_conforming_width",
+                                "zoning_special_review"
+                            ]
+                        }
+                    ],
+                    "sales": []
+                },
+                "spatial_lag": {
+                    "fields": {
+                        "bldg_quality_num": 5,
+                        "bldg_rooms_bath_full": 5,
+                        "bldg_area_finished_sqft": 5
+                    },
+                    "model_groups": {
+                        "single_family_suburban": {
+                            "sample_from": [
+                                "single_family_suburban"
+                            ]
+                        },
+                        "single_family_urban": {
+                            "sample_from": [
+                                "single_family_urban"
+                            ]
+                        },
+                        "multi_family": {
+                            "sample_from": [
+                                "multi_family"
+                            ]
+                        },
+                        "commercial_industrial": {
+                            "sample_from": [
+                                "commercial_industrial"
+                            ]
+                        }
+                    }
+                },
+                "calc": {
+                    "universe": {},
+                    "sales": {
+                        "__recode_vacant_note_1": "Petersburg has sales coded as Q/00 (qualified open-market) where Year_Built > sale_year — i.e. the building registered today did not exist at sale time. These are vacant-lot purchases the assessor failed to code with sale_type='L'. Recoded as vacant_sale=True so _simulate_removed_buildings strips today's bldg_* features before training.",
+                        "__recode_vacant_note_2": "Sales appended from inferred_teardown_sales.csv carry is_teardown_sale=1 (the building present at sale was demolished and rebuilt within 5 years). They behave like land-only sales (median PPLF ~24% of improved sales) and need to be recoded vacant_sale=True so they don't pollute the improved-property model. They land in the W2 witness pool for the land flow.",
+                        "_bldg_year_built_minus_sale_year": [
+                            "-",
+                            "_bldg_year_built_for_calc",
+                            "sale_year"
+                        ],
+                        "vacant_sale": [
+                            "?",
+                            [
+                                "or",
+                                [
+                                    "==",
+                                    "vacant_sale",
+                                    true
+                                ],
+                                [
+                                    "and",
+                                    [
+                                        ">",
+                                        "_bldg_year_built_for_calc",
+                                        0
+                                    ],
+                                    [
+                                        ">",
+                                        "_bldg_year_built_minus_sale_year",
+                                        0
+                                    ]
+                                ],
+                                [
+                                    "==",
+                                    "is_teardown_sale",
+                                    1
+                                ]
+                            ]
+                        ]
+                    }
+                },
+                "streets": {
+                    "enabled": true
+                },
+                "overture": {
+                    "enabled": true,
+                    "cache": true,
+                    "footprint": {
+                        "units": "sqft"
+                    }
+                },
+                "dem": {
+                    "__comment": "USGS 3DEP elevation enrichment. Adds elevation_mean_ft, elevation_stdev_ft (within-parcel 'bumpiness'), and slope_mean_deg per parcel. Petersburg sits on the Appomattox River bluffs, so topography is a real value signal and complements the geo_flooding layer. 10m is the finest 3DEP resolution for CONUS. The fields auto-classify as land-numeric via the settings template; they are wired into the tree-based models and try_variables below.",
+                    "enabled": true,
+                    "resolution_m": 10
+                }
+            },
+            "fill": {
+                "false": [
+                    "is_redev_neighborhood"
+                ],
+                "zero": [
+                    "bldg_area_garage_attached",
+                    "bldg_area_garage_detached",
+                    "bldg_area_porch_enclosed",
+                    "bldg_area_porch_open",
+                    "bldg_fireplaces",
+                    "bldg_height_ft",
+                    "bldg_renovation_years"
+                ],
+                "unknown": [
+                    "neighborhood",
+                    "neighborhood_name",
+                    "subdivision",
+                    "subdivision_name",
+                    "ward",
+                    "city",
+                    "utilities",
+                    "historic_local",
+                    "historic_national",
+                    "opportunity_zone",
+                    "property_use",
+                    "state_class",
+                    "school_elementary",
+                    "school_middle",
+                    "school_high",
+                    "street"
+                ],
+                "median_impr": [
+                    "bldg_area_finished_sqft",
+                    "bldg_year_built",
+                    "bldg_effective_year_built",
+                    "bldg_rooms_bath_full",
+                    "bldg_rooms_bath_half",
+                    "bldg_rooms_bed",
+                    "bldg_rooms_total",
+                    "bldg_stories",
+                    "bldg_quality_num",
+                    "bldg_ac_num"
+                ],
+                "mode_impr": [
+                    "bldg_foundation",
+                    "bldg_heat_type",
+                    "bldg_roof_type",
+                    "bldg_exterior_wall"
+                ],
+                "zero_vacant": [
+                    "bldg_area_finished_sqft",
+                    "bldg_rooms_bath_full",
+                    "bldg_rooms_bath_half",
+                    "bldg_rooms_bed",
+                    "bldg_rooms_total",
+                    "bldg_stories",
+                    "bldg_quality_num",
+                    "bldg_year_built",
+                    "bldg_effective_year_built",
+                    "bldg_ac_num"
+                ],
+                "none_vacant": [
+                    "bldg_foundation",
+                    "bldg_heat_type",
+                    "bldg_roof_type",
+                    "bldg_exterior_wall"
+                ]
+            },
+            "reconcile": {
+                "__comment": "Different dataframes sometimes have the same keys, and you might need both to create a complete record. However, if you naively merge the two sets together you'll just get extra columns. Also, you might want to specify a priority order to resolve conflicts."
+            },
+            "time_adjustment": {
+                "period": "Q"
+            },
+            "collapse_sparse_categories": {
+                "__comment": "Rare-category collapse for high-cardinality categoricals fed to the tree-based models. A category folds into 'Other' when it has fewer than sales_min rows in the hydrated sales set OR fewer than univ_min in the universe; a field is skipped entirely if fewer than 2 categories would collapse. Thresholds and targets are grounded in the CAMA value_counts: subdivision_name has a ~197-category rare tail (of 318), bldg_exterior_wall has ~6 rare wall codes, bldg_heat_type has 3 rare codes.",
+                "__comment_subdivision_name": "subdivision_name is ALSO our subdivision location (field_classification.important.locations), so we must NOT collapse it in place -- that would merge unrelated subdivisions into 'Other' and corrupt equity/ratio/ensemble grouping. Instead we use output_field to write a collapsed modeling variant 'subdivision_name_collapsed' (classified categorical below, used in model ind_vars) while the raw subdivision_name stays intact as the location. This is the canonical pattern for collapsing a location field.",
+                "__comment_neighborhood": "neighborhood is deliberately NOT collapsed at all -- it is the loc_neighborhood field whose granularity drives ratio-study / equity / spatial-lag breakdowns. (AC is parsed to a 0-1 numeric bldg_ac_num at ingestion rather than loaded as a categorical, so it is not collapsed here.) Collapse runs in notebook 2 (clean), not here in notebook 1.",
+                "subdivision_name": { "sales_min": 5, "univ_min": 25, "output_field": "subdivision_name_collapsed" },
+                "bldg_exterior_wall": { "sales_min": 5, "univ_min": 25 },
+                "bldg_heat_type": { "sales_min": 5, "univ_min": 25 }
+            }
+        }
+    },
+    "modeling": {
+        "metadata": {
+            "valuation_date": "2026-01-01",
+            "__use_sales_from_note": "Per-type sale-age thresholds. Improved sales restricted to 2023+ for the IAAO ratio-study window. Vacant/teardown sales allowed back to 2020 because Petersburg has very few clean vacant sales — the inferred_teardown_sales source (~149 detected) is most of the W2 witness pool, and capping them at 2023 strands most of the signal.",
+            "use_sales_from": {
+                "improved": 2023,
+                "vacant": 2020
+            },
+            "modeler": "OpenAVMKit Reference",
+            "modeler_nick": "OAK"
+        },
+        "instructions": {
+            "main": {
+                "run": [
+                    "assessor",
+                    "mra",
+                    "multi_mra",
+                    "local_area",
+                    "catboost",
+                    "cb_suburban",
+                    "xgboost",
+                    "lightgbm",
+                    "lcomp",
+                    "ngboost"
+                ],
+                "ensemble": {
+                    "type": "default"
+                },
+                "skip": {
+                    "single_family_urban": [
+                        "cb_suburban"
+                    ],
+                    "commercial_industrial": [
+                        "all"
+                    ],
+                    "multi_family": [
+                        "all"
+                    ],
+                    "agricultural": [
+                        "all"
+                    ],
+                    "exempt": [
+                        "all"
+                    ]
+                }
+            },
+            "vacant": {
+                "run": [],
+                "ensemble": {
+                    "type": "default"
+                },
+                "skip": {
+                    "commercial_industrial": [
+                        "all"
+                    ],
+                    "multi_family": [
+                        "all"
+                    ],
+                    "exempt": [
+                        "all"
+                    ],
+                    "agricultural": [
+                        "all"
+                    ],
+                    "single_family_urban": [
+                        "all"
+                    ],
+                    "single_family_suburban": [
+                        "all"
+                    ]
+                }
+            },
+            "allocation": {
+                "vacant": [
+                    "assessor",
+                    "mra"
+                ],
+                "plot": {}
+            },
+            "model_group_order": [
+                "exempt",
+                "commercial_industrial",
+                "single_family_urban",
+                "single_family_suburban",
+                "multi_family",
+                "agricultural"
+            ]
+        },
+        "try_variables": {
+            "skip": [
+                "commercial_industrial",
+                "multi_family",
+                "exempt",
+                "agricultural"
+            ],
+            "variables": [
+                "land_area_sqft",
+                "bldg_area_finished_sqft",
+                "bldg_quality_num",
+                "bldg_effective_age_years",
+                "bldg_age_years",
+                "proximity_to_downtown",
+                "proximity_to_osm_golf_courses",
+                "proximity_to_osm_parks",
+                "median_c_rent",
+                "median_g_rent",
+                "median_income",
+                "longitude_norm",
+                "latitude_norm",
+                "geom_rectangularity_num",
+                "elevation_mean_ft",
+                "elevation_stdev_ft",
+                "slope_mean_deg",
+                "frontage_ft_1",
+                "depth_ft_1",
+                "bldg_ac_num",
+                "bldg_area_footprint_sqft",
+                "bldg_area_garage_attached",
+                "bldg_area_garage_detached",
+                "bldg_area_porch_enclosed",
+                "bldg_area_porch_open",
+                "bldg_fireplaces",
+                "bldg_height_ft",
+                "bldg_rooms_bath_full",
+                "bldg_rooms_bath_half",
+                "bldg_rooms_bed",
+                "bldg_rooms_total",
+                "bldg_stories",
+                "total_population",
+                "sale_age_days",
+                "sale_year",
+                "sale_year_quarter",
+                "spatial_lag_bldg_age_years",
+                "spatial_lag_bldg_area_finished_sqft",
+                "spatial_lag_bldg_effective_age_years",
+                "spatial_lag_bldg_quality_num",
+                "spatial_lag_bldg_rooms_bath_full",
+                "spatial_lag_floor_area_ratio",
+                "spatial_lag_land_area_sqft",
+                "spatial_lag_sale_price_time_adj",
+                "slope_mean_deg",
+                "proximity_to_osm_rivers",
+                "proximity_to_osm_water",
+                "proximity_to_downtown",
+                "proximity_to_osm_golf_courses",
+                "elevation_mean_ft",
+                "elevation_stdev_ft",
+                "zoning_buildable_sqft",
+                "zoning_max_height_ft",
+                "zoning_max_stories",
+                "zoning_max_units"
+            ]
+        },
+        "models": {
+            "main": {
+                "default": {
+                    "__comment": "Used by mra/local_area/multi_mra. Lean: only well-correlated numeric features and a few categoricals. Switched headline spatial_lag to the per-sqft improved-only variant (cleaner signal for linear models). Added bldg_renovation_years (effective_year_built - year_built) which captures the assessor's hidden condition signal that the model previously couldn't extract from age fields alone.",
+                    "n_trials": 5,
+                    "ind_vars": [
+                        "neighborhood",
+                        "subdivision_name_collapsed",
+                        "latitude_norm",
+                        "longitude_norm",
+                        "is_redev_neighborhood",
+                        "land_area_sqft",
+                        "bldg_area_finished_sqft",
+                        "bldg_quality_num",
+                        "bldg_age_years",
+                        "bldg_effective_age_years",
+                        "bldg_renovation_years",
+                        "bldg_rooms_total",
+                        "bldg_rooms_bath_full",
+                        "bldg_rooms_bed",
+                        "bldg_fireplaces",
+                        "bldg_area_porch_open",
+                        "bldg_area_garage_attached",
+                        "spatial_lag_sale_price_time_adj",
+                        "spatial_lag_bldg_area_finished_sqft",
+                        "spatial_lag_bldg_quality_num",
+                        "sale_age_days",
+                        "sale_year"
+                    ]
+                },
+                "catboost": {
+                    "__comment": "Tree-based models get the kitchen sink: every loaded categorical, every distance/proximity, every OSM road feature, every spatial_lag variant. Trees handle redundancy and multicollinearity gracefully; more signal usually doesn't hurt. Linear models use the leaner 'default' ind_vars. The lightgbm/xgboost/lcomp entries reference this list via $$modeling.models.main.catboost.ind_vars.",
+                    "n_trials": 5,
+                    "ind_vars": [
+                        "neighborhood",
+                        "subdivision_name_collapsed",
+                        "ward",
+                        "school_elementary",
+                        "school_high",
+                        "utilities",
+                        "latitude_norm",
+                        "longitude_norm",
+                        "opportunity_zone",
+                        "bldg_foundation",
+                        "bldg_heat_type",
+                        "bldg_exterior_wall",
+                        "bldg_ac_num",
+                        "land_area_sqft",
+                        "bldg_area_finished_sqft",
+                        "bldg_area_footprint_sqft",
+                        "bldg_quality_num",
+                        "bldg_age_years",
+                        "bldg_effective_age_years",
+                        "bldg_renovation_years",
+                        "bldg_rooms_bath_full",
+                        "bldg_rooms_bath_half",
+                        "bldg_rooms_bed",
+                        "bldg_rooms_total",
+                        "bldg_stories",
+                        "bldg_fireplaces",
+                        "bldg_area_garage_attached",
+                        "bldg_area_garage_detached",
+                        "bldg_area_porch_open",
+                        "bldg_area_porch_enclosed",
+                        "frontage_ft_1",
+                        "depth_ft_1",
+                        "geom_aspect_ratio",
+                        "geom_rectangularity_num",
+                        "geom_vertices",
+                        "is_geom_elongated",
+                        "is_geom_irregular",
+                        "elevation_mean_ft",
+                        "elevation_stdev_ft",
+                        "slope_mean_deg",
+                        "median_income",
+                        "median_c_rent",
+                        "median_g_rent",
+                        "total_population",
+                        "proximity_to_downtown",
+                        "proximity_to_osm_parks",
+                        "proximity_to_osm_golf_courses",
+                        "osm_total_frontage_ft",
+                        "osm_frontage_secondary_ft",
+                        "osm_frontage_tertiary_ft",
+                        "osm_frontage_residential_ft",
+                        "osm_frontage_service_ft",
+                        "osm_road_type_1",
+                        "osm_road_type_2",
+                        "dist_to_road_ft_1",
+                        "spatial_lag_sale_price_time_adj",
+                        "spatial_lag_sale_price_time_adj_impr_sqft",
+                        "spatial_lag_bldg_area_finished_sqft",
+                        "spatial_lag_bldg_quality_num",
+                        "spatial_lag_bldg_rooms_bath_full",
+                        "spatial_lag_bldg_age_years",
+                        "spatial_lag_bldg_effective_age_years",
+                        "spatial_lag_floor_area_ratio",
+                        "spatial_lag_land_area_sqft",
+                        "sale_age_days",
+                        "sale_year",
+                        "sale_quarter",
+                        "zoning_buildable_sqft",
+                        "zoning_max_units",
+                        "zoning_max_height_ft",
+                        "zoning_max_stories",
+                        "elevation_stdev_ft",
+                        "slope_mean_deg",
+                        "elevation_mean_ft",
+                        "proximity_to_downtown",
+                        "proximity_to_osm_water",
+                        "proximity_to_osm_rivers",
+                        "proximity_to_osm_parks"
+                    ]
+                },
+                "cb_suburban": {
+                    "model": "catboost",
+                    "n_trials": 5,
+                    "ind_vars": [
+                        "neighborhood",
+                        "subdivision_name_collapsed",
+                        "ward",
+                        "school_elementary",
+                        "latitude_norm",
+                        "longitude_norm",
+                        "polar_angle",
+                        "polar_radius",
+                        "bldg_foundation",
+                        "bldg_heat_type",
+                        "bldg_exterior_wall",
+                        "bldg_ac_num",
+                        "bldg_area_finished_sqft",
+                        "bldg_area_footprint_sqft",
+                        "bldg_age_years",
+                        "bldg_effective_age_years",
+                        "bldg_renovation_years",
+                        "bldg_rooms_bath_full",
+                        "bldg_rooms_bath_half",
+                        "bldg_rooms_bed",
+                        "bldg_area_garage_attached",
+                        "frontage_ft_1",
+                        "depth_ft_1",
+                        "geom_aspect_ratio",
+                        "elevation_mean_ft",
+                        "slope_mean_deg",
+                        "proximity_to_osm_parks",
+                        "osm_total_frontage_ft",
+                        "osm_frontage_residential_ft",
+                        "spatial_lag_sale_price_time_adj",
+                        "spatial_lag_sale_price_time_adj_impr_sqft",
+                        "spatial_lag_bldg_area_finished_sqft",
+                        "spatial_lag_bldg_quality_num",
+                        "spatial_lag_bldg_rooms_bath_full",
+                        "spatial_lag_bldg_age_years",
+                        "spatial_lag_bldg_effective_age_years",
+                        "spatial_lag_land_area_sqft",
+                        "sale_age_days",
+                        "sale_quarter",
+                        "zoning_buildable_sqft",
+                        "zoning_max_units",
+                        "zoning_max_height_ft",
+                        "zoning_max_stories",
+                        "elevation_stdev_ft",
+                        "slope_mean_deg",
+                        "elevation_mean_ft",
+                        "proximity_to_downtown",
+                        "proximity_to_osm_water",
+                        "proximity_to_osm_rivers",
+                        "proximity_to_osm_parks"
+                    ]
+                },
+                "lightgbm": {
+                    "n_trials": 5,
+                    "ind_vars": "$$modeling.models.main.catboost.ind_vars"
+                },
+                "xgboost": {
+                    "n_trials": 5,
+                    "ind_vars": "$$modeling.models.main.catboost.ind_vars"
+                },
+                "ngboost": {
+                    "n_trials": 5,
+                    "ind_vars": "$$modeling.models.main.catboost.ind_vars"
+                },
+                "lcomp": {
+                    "ind_vars": "$$modeling.models.main.cb_suburban.ind_vars"
+                },
+                "gwr": {
+                    "ind_vars": [
+                        "spatial_lag_sale_price_time_adj",
+                        "spatial_lag_bldg_quality_num",
+                        "bldg_area_finished_sqft",
+                        "land_area_sqft"
+                    ]
+                }
+            },
+            "vacant": {
+                "default": {
+                    "n_trials": 5,
+                    "ind_vars": [
+                        "neighborhood",
+                        "latitude_norm",
+                        "longitude_norm",
+                        "land_area_sqft",
+                        "spatial_lag_sale_price_time_adj"
+                    ]
+                },
+                "mra": {
+                    "ind_vars": [
+                        "land_area_sqft"
+                    ]
+                },
+                "gwr": {
+                    "ind_vars": [
+                        "land_area_sqft",
+                        "spatial_lag_sale_price_time_adj"
+                    ]
+                }
+            },
+            "prediction": {
+                "default": {
+                    "market_value": {
+                        "type": "main",
+                        "model": "ensemble"
+                    },
+                    "land_value": {
+                        "type": "vacant",
+                        "model": "ensemble"
+                    }
+                }
+            }
+        },
+        "model_groups": {
+            "single_family_urban": {
+                "name": "Urban Residential",
+                "filter": [
+                    "isin",
+                    "property_use",
+                    [
+                        "100 Urban Residential Vacant",
+                        "101 Urban Residential Improved"
+                    ]
+                ]
+            },
+            "single_family_suburban": {
+                "name": "Suburban Residential",
+                "filter": [
+                    "isin",
+                    "property_use",
+                    [
+                        "150 Suburban Residential Vacant",
+                        "151 Suburban Residential Improved"
+                    ]
+                ]
+            },
+            "multi_family": {
+                "name": "Multi Family",
+                "filter": [
+                    "==",
+                    "state_class_code",
+                    "str:3.0"
+                ]
+            },
+            "commercial_industrial": {
+                "name": "Commercial and Industrial",
+                "filter": [
+                    "==",
+                    "state_class_code",
+                    "str:4.0"
+                ]
+            },
+            "agricultural": {
+                "name": "Agricultural",
+                "filter": [
+                    "isin",
+                    "state_class_code",
+                    [
+                        "5.0",
+                        "6.0"
+                    ]
+                ]
+            },
+            "exempt": {
+                "name": "Tax-Exempt",
+                "filter": [
+                    "contains",
+                    "state_class_code",
+                    "str:7."
+                ]
+            }
+        }
+    },
+    "land": {
+        "lycd": {
+            "default": {
+                "location": "neighborhood"
+            }
+        }
+    },
+    "analysis": {
+        "ratio_study": {
+            "trim": {
+                "default": {
+                    "max_percent": 0.05
+                }
+            },
+            "skip": [
+                "commercial_industrial",
+                "multi_family",
+                "exempt",
+                "agricultural"
+            ],
+            "look_back_years": 1,
+            "breakdowns": [
+                {
+                    "by": "sale_price",
+                    "quantiles": 10
+                },
+                {
+                    "by": "bldg_area_finished_sqft",
+                    "quantiles": 10
+                },
+                {
+                    "by": "bldg_age_years",
+                    "slice_size": 10
+                },
+                {
+                    "by": "land_area_sqft",
+                    "quantiles": 10
+                },
+                {
+                    "by": "bldg_quality_num"
+                },
+                {
+                    "by": "<loc_neighborhood>"
+                },
+                {
+                    "by": "<loc_market_area>"
+                },
+                {
+                    "by": "<loc_region>"
+                }
+            ]
+        },
+        "horizontal_equity": {
+            "location": "neighborhood",
+            "fields_categorical": [
+                "property_use"
+            ],
+            "fields_numeric": [
+                "land_area_sqft",
+                "bldg_area_finished_sqft",
+                "bldg_quality_num",
+                "bldg_effective_age_years"
+            ]
+        },
+        "sales_scrutiny": {
+            "location": "neighborhood",
+            "deed_id": "deed_book_and_page",
+            "invalid_key_file": "in/invalid_sales.csv"
+        },
+        "land_equity": {
+            "location": "neighborhood",
+            "fields_categorical": [
+                "state_class"
+            ],
+            "fields_numeric": [
+                "land_area_sqft",
+                "geom_rectangularity_num",
+                "geom_aspect_ratio",
+                "is_geom_complex",
+                "is_geom_irregular"
+            ]
+        },
+        "impr_equity": {},
+        "outliers": {
+            "skip": [
+                "commercial_industrial",
+                "multi_family",
+                "exempt",
+                "agricultural"
+            ],
+            "model_groups": {
+                "default": {
+                    "main": "ensemble",
+                    "vacant": "ensemble"
+                }
+            }
+        }
+    },
+    "field_classification": {
+        "important": {
+            "fields": {
+                "impr_category": "property_use",
+                "land_category": "state_class",
+                "loc_neighborhood": "neighborhood",
+                "loc_market_area": "census_tract",
+                "loc_sub_market_area": "census_block_group"
+            },
+            "locations": [
+                "subdivision_name",
+                "neighborhood",
+                "school_elementary",
+                "ward"
+            ],
+            "report_locations": [
+                "neighborhood",
+                "school_elementary",
+                "ward"
+            ]
+        },
+        "land": {
+            "numeric": [
+                "frontage_ft",
+                "depth_ft",
+                "frontage_ft_1",
+                "depth_ft_1",
+                "proximity_to_downtown",
+                "proximity_to_osm_parks",
+                "proximity_to_osm_golf_courses",
+                "proximity_to_osm_lake",
+                "proximity_to_osm_river",
+                "median_income",
+                "median_c_rent",
+                "median_g_rent",
+                "zoning_buildable_sqft",
+                "zoning_conforming_area",
+                "zoning_conforming_width",
+                "zoning_max_height_ft",
+                "zoning_max_stories",
+                "zoning_max_units",
+                "zoning_special_review"
+            ],
+            "categorical": [
+                "historic_local",
+                "historic_national",
+                "opportunity_zone",
+                "neighborhood",
+                "subdivision",
+                "subdivision_name",
+                "subdivision_name_collapsed",
+                "utilities",
+                "school_elementary",
+                "school_middle",
+                "school_high",
+                "street",
+                "ward",
+                "planning_jurisdiction"
+            ],
+            "boolean": [
+                "enterprise_zone",
+                "is_redev_neighborhood"
+            ]
+        },
+        "impr": {
+            "numeric": [
+                "bldg_area_garage_attached",
+                "bldg_area_garage_detached",
+                "bldg_area_porch_enclosed",
+                "bldg_area_porch_open",
+                "bldg_fireplaces",
+                "bldg_area_footprint_sqft",
+                "bldg_renovation_years",
+                "bldg_ac_num"
+            ],
+            "categorical": [
+                "bldg_exterior_wall",
+                "bldg_foundation",
+                "bldg_heat_type",
+                "bldg_roof_type"
+            ]
+        },
+        "other": {
+            "categorical": [
+                "property_use",
+                "state_class",
+                "state_class_code",
+                "sale_type",
+                "sale_num"
+            ]
+        }
+    },
+    "data_dictionary": {},
+    "ref": {}
+}

@@ -1,0 +1,80 @@
+{
+ "version": "2027-01",
+ "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-va-petersburgcity/2027-01",
+ "credit": "Data from the City of Petersburg, VA, and © OpenStreetMap contributors (ODbL). Owner details are left out.",
+ "streets_version": 3,
+ "files": {
+  "inferred_teardown_sales.csv": {
+   "bytes": 9924,
+   "sha256": "74c2ab84d7d1abb26c0813249e4494b989b13534fb84efd1db9ecfaa0e82771e"
+  },
+  "parcels.geoparquet": {
+   "bytes": 3672318,
+   "sha256": "3f730a16ecaac350857440bcf380a1731c6fdd0a6387bf68252505d4ab19d867"
+  },
+  "petersburg-dbo-cama-fix.parquet": {
+   "bytes": 1522191,
+   "sha256": "7a516861a60df9cb1d640a697a2ac1405caddf69f39780d545e4df9e902fd0e5"
+  },
+  "redev_neighborhoods.csv": {
+   "bytes": 852,
+   "sha256": "b88613a3920df21ccab01b3a264dd184e587d3e2ff9ef7b96e53f0500a4f3a8f"
+  },
+  "zoning_affordances.csv": {
+   "bytes": 1245377,
+   "sha256": "166241a6b4328556d959ab5723a31022f4e66ba67a7ddd7884e5a12fc285656d"
+  },
+  "geo/assessment-neighborhoods.geoparquet": {
+   "bytes": 4355541,
+   "sha256": "194396eae3a5948bf69e2fe54035427f444160ffdef27cfca726d7d1b9f51f81"
+  },
+  "geo/downtown.parquet": {
+   "bytes": 10638,
+   "sha256": "e04df3a740ce4ec0572e8932a65a9e20aaa1869ca1cd8d344bd6439b459633c4"
+  },
+  "geo/elementary-school-zone.geoparquet": {
+   "bytes": 124974,
+   "sha256": "a4449d9a851786df309e3d4d5e174a04022ee801dedbf413a6806a04cc912a36"
+  },
+  "geo/flooding-hazard.geoparquet": {
+   "bytes": 4629145,
+   "sha256": "c2aa6920810640203fa8a3ecade85a4e4e137ccec2de9bd25f2ff230daaee619"
+  },
+  "geo/parks-conserved-areas.geoparquet": {
+   "bytes": 597098,
+   "sha256": "7e759a53da80a66732f1a19f026e83912ad790a589b50985e1bccae11971bd23"
+  },
+  "geo/subdivisions.geoparquet": {
+   "bytes": 1168846,
+   "sha256": "d508379c4085b11ee856af5f967769b798d1d6f0599f3b0b8e3737a867a3d0d4"
+  },
+  "geo/wards.geoparquet": {
+   "bytes": 99212,
+   "sha256": "4565893dd11c8e4e503615c101882cb6985fef3146534b2c02745ced3da2823e"
+  },
+  "geo/zoning.geoparquet": {
+   "bytes": 429145,
+   "sha256": "3462770f9e724fc7b4e97acf657f23d627f472405fe6f938e9da3e4da7e06e5d"
+  },
+  "osm/streets.parquet": {
+   "bytes": 1293804,
+   "sha256": "806e8bda7b72d541ab46f236b61aecd740c33f8f94cf6ec0c1c42db35c7c335a"
+  },
+  "osm/streets.signature.json": {
+   "bytes": 233,
+   "sha256": "78b3e88072a5a1af88e17a3a83fe5f1182918dcf5223d5e9c4af46bf91d91e0d"
+  },
+  "derive_teardowns.py": {
+   "bytes": 8146,
+   "sha256": "2959460759ecd02c765720e660813170944b5b3fe2f7ea18b0222d50efb83adf"
+  },
+  "zoning.py": {
+   "bytes": 9364,
+   "sha256": "9c7197465c6efc8d1e205492e98ecb0a493254526fe4fb6a6dc3e7c22afeca61"
+  },
+  "zoning_table.csv": {
+   "bytes": 1664,
+   "sha256": "e25a0659731ae3a360715e41441965ace01be810a7b50fd6f904e9430268a4e4"
+  }
+ }
+}

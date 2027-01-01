@@ -476,7 +476,7 @@ Set **either** `osm: true` **or** `source: "<id>"` per feature — they're alter
 }
 ```
 
-A real example of the user-shapefile pattern lives in [notebooks/pipeline/data/us-fl-broward/in/settings.json](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-fl-broward/in/settings.json) — Broward County loads local shapefiles for `cbd`, `airport`, `colleges`, `universities`, `golf_courses`, `lakes`, and `parks` and references them via `source`.
+A real example of the user-shapefile pattern lives in [the us-nc-guilford settings](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/resources/examples/us-nc-guilford/settings.json) — Guilford County loads local shapefiles for `golf_courses`, `lakes`, `parks` and others, and references them via `source`.
 
 #### What gets produced
 

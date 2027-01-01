@@ -1,0 +1,2065 @@
+{
+	"locality": {
+		"__comment": "Metadata about the locality/jurisdiction itself",
+		"name": "Guilford county",
+		"county": "Guilford",
+		"state": "NC",
+		"slug": "us-nc-guilford",
+		"units": "imperial",
+		"center": {
+			"latitude": 36.073487,
+			"longitude": -79.790218
+		}
+	},
+	"cloud": {
+		"type": "azure"
+	},
+	"data": {
+		"load": {
+			"__comment": "All tabular and shapefile data should be loaded here. You will reference these files elsewhere by the handles you define for them.",
+			"parcels": {
+				"filename": "parcels.csv",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"key": [
+						"GDV_REID",
+						"string"
+					],
+					"key2": [
+						"PARCEL_PK",
+						"string"
+					],
+					"address": "LOCATION_ADDR",
+					"land_class": "LAND_CLASS",
+					"bldg_class": "BLDG_DESC",
+					"bldg_plumbing": "PLUMBING",
+					"bldg_count": "BUILD_COUNT",
+					"neighborhood": "NEIGHBORHOOD",
+					"zoning": "ZONING",
+					"assr_land_value": "TOTAL_LAND_VALUE_ASSESSED",
+					"assr_impr_value": "TOTAL_BLDG_VALUE_ASSESSED",
+					"assr_market_value": "TOTAL_PROP_VALUE",
+					"__commented_out_characteristics": {
+						"bldg_area_finished_sqft": "MAIN_BLDG_HEATED_AREA",
+						"bldg_rooms_bed": "BEDROOMS",
+						"bldg_rooms_full_bath": "BATH_FULL_CNT",
+						"bldg_rooms_half_bath": "BATH_HALF_CNT",
+						"bldg_style": "BLDG_DESC",
+						"bldg_year_built": "YEAR_BUILT",
+						"bldg_units": "TOTAL_UNITS"
+					}
+				},
+				"calc": {
+					"__comment": "Calculations are performed by passing an array, the first parameter is always the operator, the second parameter is the left-hand operand, and the third parameter is the right-hand operand. If an operand is a string, it will be interpreted as a column name. If it is a number, it will be interpreted as a constant.",
+					"land_area_sqft": [
+						"*",
+						"TOTAL_ACRES",
+						43560
+					]
+				}
+			},
+			"sales": {
+				"filename": "sale.csv",
+				"dupes": {
+					"subset": ["key_sale"],
+					"sort_by": [["key_sale", "asc"],["bldg_area_finished_sqft","desc"]],
+					"drop": true
+				},
+				"load": {
+					"__comment1": "If you provide an array, the second parameter is the dtype",
+					"key": [
+						"REID",
+						"string"
+					],
+					"key2": [
+						"PAR_PARCEL_PK",
+						"string"
+					],
+					"__comment2": "For dates, you can provide a format string in the third parameter",
+					"sale_date": [
+						"SALE_DATE",
+						"datetime",
+						"%m/%d/%Y %H:%M"
+					],
+					"sale_price": [
+						"SALE_PRICE",
+						"float"
+					],
+					"bldg_desc": "BLDG_DESC",
+					"bldg_type": "BLDG_TYPE",
+					"bldg_units": "UNITS",
+					"bldg_area_finished_sqft": "HEATED_AREA",
+					"bldg_stories": "STORY_HEIGHT",
+					"bldg_style": "STYLE",
+					"bldg_exterior": "EXTERIOR",
+					"bldg_heating": "HEATING",
+					"bldg_ac": "AIR_COND",
+					"bldg_year_built": "YEAR_BUILT",
+					"bldg_effective_year_built": "EFF_YEAR",
+					"bldg_additions": "ADDITIONS",
+					"bldg_rooms_bed": "BEDROOMS",
+					"bldg_rooms_bath_full": "BATH_FULL_CNT",
+					"bldg_rooms_bath_half": "BATH_HALF_CNT",
+					"deed_book": [
+						"DEED_BOOK",
+						"string"
+					],
+					"deed_page": [
+						"DEED_PAGE",
+						"string"
+					],
+					"deed_book_and_page": [
+						"DEED_BK_PG_NUM",
+						"string"
+					]
+				},
+				"calc": {
+					"__comment": "The '?' operator is for selection filters.",
+					"key_sale": [
+						"join",
+						[
+							"values",
+							"REID",
+							[
+								"asstr",
+								[
+									"datetimestr",
+									"SALE_DATE",
+									"str:%m/%d/%Y %H:%M"
+								]
+							]
+						],
+						"str:---"
+					],
+					"valid_sale": [
+						"?",
+						[
+							"==",
+							"SALE_STATUS",
+							"str:QUALIFIED"
+						]
+					],
+					"vacant_sale": [
+						"?",
+						[
+							"==",
+							"SALE_TYPE",
+							"str:VACANT"
+						]
+					],
+					"bldg_quality_num": [
+						"/",
+						[
+							"asfloat",
+							[
+								"replace",
+								[
+									"split_after",
+									[
+										"map",
+										"GRADE",
+										"$$ref.calc.qual_to_perc_map"
+									],
+									"str:  "
+								],
+								{
+									"%": ""
+								}
+							]
+						],
+						100
+					],
+					"bldg_quality_txt": [
+						"split_before",
+						[
+							"split_before",
+							[
+								"split_before",
+								[
+									"map",
+									"GRADE",
+									"$$ref.calc.qual_to_perc_map"
+								],
+								"str:  "
+							],
+							"str:-"
+						],
+						"str:+"
+					],
+					"bldg_condition_num": [
+						"-",
+						1.0,
+						[
+							"/",
+							[
+								"asint",
+								[
+									"replace",
+									[
+										"strip",
+										[
+											"split_after",
+											[
+												"replace",
+												"CONDITION",
+												"$$ref.calc.cond_fix_map"
+											],
+											"str: "
+										]
+									],
+									{
+										"%": ""
+									}
+								]
+							],
+							100
+						]
+					],
+					"bldg_condition_txt": [
+						"split_before",
+						[
+							"replace",
+							"CONDITION",
+							"$$ref.calc.cond_fix_map"
+						],
+						"str: "
+					]
+				}
+			},
+			"building": {
+				"filename": "building.csv",
+				"dupes": {
+					"subset": ["key"],
+					"sort_by": [["key", "asc"],["bldg_area_finished_sqft","desc"]],
+					"drop": true
+				},
+				"load": {
+					"key": [
+						"REID",
+						"string"
+					],
+					"bldg_desc": "BLDG_DESC",
+					"bldg_type": "BLDG_TYPE",
+					"bldg_units": "UNITS",
+					"bldg_area_finished_sqft": "HEATED_AREA",
+					"bldg_stories": "STORY_HEIGHT",
+					"bldg_style": "STYLE",
+					"bldg_exterior": "EXTERIOR",
+					"bldg_heating": "HEATING",
+					"bldg_ac": "AIR_COND",
+					"bldg_fixtures": "TOTAL_FIXTURES",
+					"bldg_year_built": "YEAR_BUILT",
+					"bldg_effective_year_built": "EFF_YEAR",
+					"bldg_additions": "ADDITIONS",
+					"assr_impr_value": "TOTAL_BLDG_VALUE",
+					"bldg_rooms_bed": "BEDROOMS",
+					"bldg_foundation": "FOUNDATION",
+					"bldg_area_footprint_sqft": "MB_FOOTPRINT_AREA",
+					"bldg_value_replacement": "TOTAL_ADJ_REPL_VALUE",
+					"bldg_value_depreciated": "TOTAL_DEPRECIATED_VALUE",
+					"bldg_outbuilding_value": "OUTBLDG_ASSD_VALUE",
+					"bldg_rooms_bath_full": "BATH_FULL",
+					"bldg_rooms_bath_half": "BATH_HALF",
+					"bldg_quality_txt": "GRADE_LETTER",
+					"bldg_quality_num": "GRADE_SCORE",
+					"bldg_condition_txt": "CONDITION_CODE"
+				},
+				"calc": {
+					"__comment": "You can stack operations inside of operations -- here we are calculating a percentage by dividing the result of a subtraction",
+					"bldg_condition_num": ["-",1.0,"CONDITION_SCORE"],
+					"bldg_depreciation_percent": [
+						"/",
+						[
+							"-",
+							"TOTAL_ADJ_REPL_VALUE",
+							"TOTAL_DEPRECIATED_VALUE"
+						],
+						"TOTAL_ADJ_REPL_VALUE"
+					],
+					"bldg_depreciation_total": [
+						"-",
+						"TOTAL_ADJ_REPL_VALUE",
+						"TOTAL_DEPRECIATED_VALUE"
+					]
+				}
+			},
+			"elevation": {
+				"filename": "elevation.csv",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"key": [
+						"key_primary",
+						"string"
+					],
+					"elevation_mean": "elevation_mean",
+					"elevation_stdev": "elevation_stdev"
+				}
+			},
+			"slope": {
+				"filename": "slope.csv",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"key": [
+						"key_primary",
+						"string"
+					],
+					"slope_mean": "slope_mean",
+					"slope_stdev": "slope_stdev"
+				}
+			},
+			"noise": {
+				"filename": "noise.csv",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"key": [
+						"key_primary",
+						"string"
+					],
+					"noise_mean": "noise_mean",
+					"noise_max": "noise_max"
+				}
+			},
+			"ref_zoning": {
+				"filename": "ref_zoning.csv",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"zoning_class_desc": "zoning_class_desc",
+					"zoning_category": "zoning_category"
+				}
+			},
+			"geo_parcels": {
+				"_comment1": "You can (and should) provide shapefiles right alongside all the rest of your files",
+				"_comment2": "geo_parcels is always expected to exist, or an error will be raised",
+				"filename": "geo/parcels.parquet",
+				"dupes": "$$ref.dupes_universe",
+				"load": {
+					"__comment": "For shapefiles, you don't have to specifically load the 'geometry' column, it's automatically included",
+					"key": "GDV_REID",
+					"key2": "PIN_PLUS_EXT"
+				}
+			},
+			"custom_neighborhoods": {
+				"filename": "geo/custom_neighborhoods.parquet",
+				"dupes": "auto",
+				"load": {
+					"neighborhood_custom": "tile_key"
+				}
+			},
+			"census_tracts": {
+				"filename": "geo/census_tracts.parquet",
+				"dupes": "auto",
+				"load": {
+					"census_tract": "GEOID"
+				}
+			},
+			"census_block_groups": {
+				"filename": "geo/census_block_groups.parquet",
+				"dupes": "auto",
+				"load": {
+					"census_block_group": "GEOID"
+				}
+			},
+			"city": {
+				"filename": "geo/city.parquet",
+				"dupes": "allow",
+				"load": {
+					"city": "CITY_NAMES"
+				}
+			},
+			"zoning": {
+				"filename": "geo/zoning.parquet",
+				"dupes": "auto",
+				"load": {
+					"zoning": "ZONING",
+					"zoning_class": "CLASSIFICATION",
+					"zoning_desc": "DESCRIPTION"
+				},
+				"calc": {
+					"zoning_class_desc": [
+						"join",
+						[
+							"values",
+							"CLASSIFICATION",
+							"DESCRIPTION"
+						],
+						"str:_"
+					]
+				}
+			},
+			"school_district": {
+				"filename": "geo/school_district.parquet",
+				"dupes": "auto",
+				"load": {
+					"school_district": "fid"
+				}
+			},
+			"golf_courses": {
+				"filename": "geo/golf_courses.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "name"
+				}
+			},
+			"lakes": {
+				"filename": "geo/lakes.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "MAJORLAKES"
+				}
+			},
+			"cbd": {
+				"filename": "geo/central_business_district.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "id"
+				}
+			},
+			"airport": {
+				"filename": "geo/airport.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "fid"
+				}
+			},
+			"universities": {
+				"filename": "geo/universities.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "name"
+				}
+			},
+			"colleges": {
+				"filename": "geo/colleges.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "name"
+				}
+			},
+			"parks": {
+				"filename": "geo/parks.parquet",
+				"dupes": "auto",
+				"load": {
+					"name": "name"
+				}
+			}
+		},
+		"process": {
+			"__": "These operations actually assemble your data. 'merge' will assemble your base dataframes from your individual data sources, and 'enrich' will derive data that can be calculated from the base fields.",
+			"merge": {
+				"__": "You MUST define merge lists for 'universe' and 'sales'. Each takes a list, whose entries can be strings or objects. If they are strings, they are assumed to be the ID of a loaded dataframe, and it will assume default merge logic (how='left', on='key'). If you want to specify alternate logic, provide an object with 'id', 'how', and 'on' keys.",
+				"universe": [
+					"parcels",
+					"building",
+					"elevation",
+					"slope",
+					"noise"
+				],
+				"sales": [
+					"sales"
+				]
+			},
+			"dupes": {
+				"universe": "$$ref.dupes_universe",
+				"sales": "$$ref.dupes_sales"
+			},
+			"enrich": {
+				"__": "Here you provide a list of operations to derive additional data from sources you've already loaded.",
+				"__0": "You can automatically calculate the distance to various features. You can do this either by providing a local shapefile, or downloading shapefiles from Open Street Map (OSM)",
+				"__1": "Set 'source' to a dataframe id you've previously loaded to load from a local file. Otherwise, omit 'source' and set 'osm' to true to load from OSM",
+				"distances": {
+					"enabled": true,
+					"cbd": {
+						"enabled": true,
+						"source": "cbd",
+						"max_distance": 26400,
+						"unit": "ft"
+					},
+					"airport": {
+						"enabled": true,
+						"source": "airport",
+						"max_distance": 5280,
+						"unit": "ft"
+					},
+					"colleges": {
+						"enabled": true,
+						"source": "colleges",
+						"max_distance": 5280,
+						"unit": "ft"
+					},
+					"universities": {
+						"enabled": true,
+						"source": "universities",
+						"max_distance": 5280,
+						"unit": "ft"
+					},
+					"golf_courses": {
+						"enabled": true,
+						"source": "golf_courses",
+						"max_distance": 5280,
+						"unit": "ft",
+						"top_n": 20,
+						"sort_by": "area"
+					},
+					"lakes": {
+						"enabled": true,
+						"source": "lakes",
+						"max_distance": 5280,
+						"unit": "ft"
+					},
+					"parks": {
+						"enabled": true,
+						"source": "parks",
+						"max_distance": 5280,
+						"unit": "ft"
+					}
+				},
+				"__2": "For spatial joins, provide a list of strings and/or objects for your geometry. Strings are interpreted as the IDs of loaded shapefiles. Objects must have these keys: 'id', and 'predicate', where 'predicate' is the name of the spatial join function to use. By default these shapefiles will be 'stamped' directly onto your parcel layer",
+				"census": {
+					"enabled": true,
+					"fips": "37081"
+				},
+				"geometry": [
+					"census_tracts",
+					"custom_neighborhoods",
+					"census_block_groups",
+					"city",
+					"zoning",
+					"school_district"
+				],
+				"__3": "For reference tables, you provide a pair of keys (key_ref_tables/key_target) to match on. Then, for every matching unique value, the reference table looks up associated values for the columns you specify in 'add_fields' and adds them on. You must specify for each reference table whether it applies to your universe or your sales dataframe, do this by setting 'universe' or 'sales' to true",
+				"ref_tables": {
+					"universe": [
+						{
+							"id": "ref_zoning",
+							"key_ref_table": "zoning_class_desc",
+							"key_target": "zoning_class_desc",
+							"add_fields": [
+								"zoning_category"
+							]
+						}
+					],
+					"sales": []
+				},
+				"__4": "For spatial lag, you can provide additional fields to calculate in addition to the default supported ones.",
+				"spatial_lag": {
+					"fields": {
+						"bldg_value_replacement": 5,
+						"bldg_value_depreciated": 5,
+						"bldg_rooms_bath_full": 5
+					},
+					"model_groups": {
+						"single_family": {
+							"sample_from": [
+								"single_family"
+							]
+						}
+					}
+				},
+				"__5": "For calculations, this uses the same format as those performed at load time. These specifically happen after all other merge, spatial join, and enrichment operations have been done, so you can operate on all the derived data fields as well.",
+				"calc": {
+					"universe": {
+						"bldg_condition_txt": [
+							"map",
+							[
+								"round_nearest",
+								["*", ["-", 1.0, "bldg_condition_num"], 100],
+								5
+							],
+							{
+								"0": "0 - Very Poor",
+								"5": "1 - Poor",
+								"10": "2 - Fair",
+								"15": "3 - Average",
+								"20": "3 - Average",
+								"25": "4 - Above Average",
+								"30": "4 - Above Average",
+								"35": "4 - Above Average",
+								"40": "5 - Good",
+								"45": "5 - Good",
+								"50": "5 - Good",
+								"55": "5 - Good",
+								"60": "6 - Very Good",
+								"65": "6 - Very Good",
+								"70": "7 - Excellent"
+							}
+						],
+						"__comment": "Not every parcel is assigned to a neighborhood. This fills in the neighborhood field with the census block group for parcels that do not have a neighborhood assigned.",
+						"neighborhood_filled": [
+							"fillempty",
+							"neighborhood",
+							"census_block_group"
+						]
+					},
+					"sales": {}
+				},
+				"__6": "",
+				"streets": {
+					"enabled": true
+				},
+				"overture": {
+					"enabled": true,
+					"cache": true,
+					"footprint": {
+						"units": "sqft"
+					}
+				}
+			},
+			"fill": {
+				"false": [],
+				"zero": [
+					"noise_max",
+					"noise_mean",
+					"assr_impr_value"
+				],
+				"unknown": [
+					"city",
+					"neighborhood",
+					"neighborhood_custom",
+					"neighborhood_filled",
+					"zoning_category",
+					"zoning_class",
+					"zoning_class_desc",
+					"zoning_desc"
+				],
+				"median": [
+					"elevation_mean",
+					"slope_mean",
+					"elevation_stdev",
+					"slope_stdev"
+				],
+				"median_impr": [
+					"bldg_area_finished_sqft",
+					"bldg_additions",
+					"bldg_age_years",
+					"bldg_area_footprint_sqft",
+					"bldg_condition_num",
+					"bldg_count",
+					"bldg_effective_age_years",
+					"bldg_effective_year_built",
+					"bldg_quality_num",
+					"bldg_rooms_bath_full",
+					"bldg_rooms_bath_half",
+					"bldg_rooms_bed",
+					"bldg_stories",
+					"bldg_units",
+					"bldg_year_built",
+					"bldg_depreciation_percent",
+					"bldg_depreciation_total",
+					"bldg_outbuilding_value",
+					"bldg_value_depreciated",
+					"bldg_value_replacement"
+				],
+				"mode_impr": [
+					"bldg_ac",
+					"bldg_class",
+					"bldg_desc",
+					"bldg_exterior",
+					"bldg_fixtures",
+					"bldg_foundation",
+					"bldg_heating",
+					"bldg_plumbing",
+					"bldg_quality_txt",
+					"bldg_condition_txt",
+					"bldg_style",
+					"bldg_type"
+				],
+				"zero_vacant": [
+					"bldg_area_finished_sqft",
+					"bldg_additions",
+					"bldg_age_years",
+					"bldg_area_footprint_sqft",
+					"bldg_condition_num",
+					"bldg_count",
+					"bldg_effective_age_years",
+					"bldg_effective_year_built",
+					"bldg_quality_num",
+					"bldg_rooms_bath_full",
+					"bldg_rooms_bath_half",
+					"bldg_rooms_bed",
+					"bldg_stories",
+					"bldg_units",
+					"bldg_year_built",
+					"bldg_depreciation_percent",
+					"bldg_depreciation_total",
+					"bldg_outbuilding_value",
+					"bldg_value_depreciated",
+					"bldg_value_replacement"
+				],
+				"none_vacant": [
+					"bldg_ac",
+					"bldg_class",
+					"bldg_desc",
+					"bldg_exterior",
+					"bldg_fixtures",
+					"bldg_foundation",
+					"bldg_heating",
+					"bldg_plumbing",
+					"bldg_quality_txt",
+					"bldg_condition_txt",
+					"bldg_style",
+					"bldg_type"
+				]
+			},
+			"reconcile": {
+				"__comment": "Different dataframes sometimes have the same keys, and you might need both to create a complete record. However, if you naively merge the two sets together you'll just get extra columns. Also, you might want to specify a priority order to resolve conflicts."
+			},
+			"time_adjustment": {
+				"period": "Q"
+			}
+		}
+	},
+	"modeling": {
+		"metadata": {
+			"valuation_date": "2025-01-01",
+			"use_sales_from": 2020,
+			"modeler": "<MODELER NAME HERE>",
+			"modeler_nick": "<MODELER NICKNAME HERE>"
+		},
+		"instructions": {
+			"main": {
+				"run": [
+					"assessor",
+					"mra",
+					"local_area",
+					"multi_mra",
+					"lightgbm"
+				],
+				"__run":[
+					"__xgboost",
+					"__catboost",
+					"__gwr"
+				],
+				"ensemble": {
+					"type": "local"
+				},
+				"skip": {
+					"public": [
+						"all"
+					],
+					"mobile_manufactured": [
+						"all"
+					],
+					"commercial": [
+						"all"
+					],
+					"townhome_condo": [
+						"all"
+					],
+					"multifamily": [
+						"all"
+					],
+					"apartment": [
+						"all"
+					],
+					"agricultural": [
+						"all"
+					]
+				}
+			},
+			"vacant": {
+				"__run": [],
+				"run": [
+					"assessor",
+					"multi_mra",
+					"mra",
+					"lightgbm",
+					"local_area",
+					"spatial_lag_area"
+				],
+				"ensemble": {
+					"type": "default"
+				},
+				"skip": {
+					"public": [
+						"all"
+					],
+					"mobile_manufactured": [
+						"all"
+					],
+					"commercial": [
+						"all"
+					],
+					"townhome_condo": [
+						"all"
+					],
+					"multifamily": [
+						"all"
+					],
+					"apartment": [
+						"all"
+					],
+					"agricultural": [
+						"all"
+					]
+				}
+			},
+			"allocation": {
+				"vacant": [
+					"assessor",
+					"mra",
+					"lightgbm",
+					"xgboost",
+					"catboost",
+					"local_area",
+					"gwr",
+					"ensemble"
+				],
+				"plot": {}
+			},
+			"model_group_order": [
+				"public",
+				"mobile_manufactured",
+				"commercial",
+				"single_family",
+				"townhome_condo",
+				"multifamily",
+				"apartment",
+				"agricultural"
+			]
+		},
+		"try_variables": {
+			"skip": [
+				"public",
+				"mobile_manufactured",
+				"commercial",
+				"townhome_condo",
+				"multifamily",
+				"apartment",
+				"agricultural"
+			],
+			"variables": [
+				"depth_ft_1",
+				"spatial_lag_bldg_value_replacement",
+				"spatial_lag_bldg_value_depreciated",
+				"spatial_lag_bldg_rooms_bath_full",
+				"proximity_to_golf_courses_alamance_church_golf_course",
+				"proximity_to_golf_courses_brookwood_golf_course",
+				"proximity_to_golf_courses_cardinal_country_club",
+				"proximity_to_golf_courses_country_hills_golf_course",
+				"proximity_to_golf_courses_forest_oaks_golf_course",
+				"proximity_to_golf_courses_grandover_golf_course",
+				"proximity_to_golf_courses_greensboro_country_club",
+				"proximity_to_golf_courses_greensboro_country_club_irving_park_golf_course",
+				"proximity_to_golf_courses_high_point_country_club",
+				"proximity_to_golf_courses_ironplay_golf_course",
+				"proximity_to_golf_courses_sedgefield_country_club",
+				"proximity_to_golf_courses_stoney_creek_golf_course",
+				"proximity_to_airport",
+				"proximity_to_cbd",
+				"proximity_to_colleges",
+				"proximity_to_golf_courses",
+				"proximity_to_universities",
+				"elevation_mean",
+				"elevation_stdev",
+				"frontage_ft_1",
+				"geom_aspect_ratio",
+				"geom_rectangularity_num",
+				"geom_vertices",
+				"land_area_gis_delta_percent",
+				"land_area_gis_delta_sqft",
+				"land_area_gis_sqft",
+				"land_area_somers_ft",
+				"land_area_sqft",
+				"land_area_sqft_log",
+				"latitude",
+				"latitude_norm",
+				"longitude",
+				"longitude_norm",
+				"noise_max",
+				"noise_mean",
+				"osm_frontage_motorway_ft",
+				"osm_frontage_primary_ft",
+				"osm_frontage_residential_ft",
+				"osm_frontage_secondary_ft",
+				"osm_frontage_service_ft",
+				"osm_frontage_tertiary_ft",
+				"osm_frontage_trunk_ft",
+				"osm_frontage_unclassified_ft",
+				"osm_total_frontage_ft",
+				"polar_angle",
+				"polar_radius",
+				"slope_mean",
+				"slope_stdev",
+				"is_geom_complex",
+				"is_geom_elongated",
+				"is_geom_irregular",
+				"is_geom_triangular",
+				"is_vacant",
+				"bldg_additions",
+				"bldg_age_years",
+				"bldg_area_finished_sqft",
+				"bldg_area_footprint_sqft",
+				"bldg_condition_num",
+				"bldg_count",
+				"bldg_depreciation_percent",
+				"bldg_depreciation_total",
+				"bldg_effective_age_years",
+				"bldg_effective_year_built",
+				"bldg_outbuilding_value",
+				"bldg_quality_num",
+				"bldg_rooms_bath_full",
+				"bldg_rooms_bath_half",
+				"bldg_rooms_bed",
+				"bldg_stories",
+				"bldg_units",
+				"bldg_value_depreciated",
+				"bldg_value_replacement",
+				"bldg_year_built",
+				"spatial_lag_bedroom_density",
+				"spatial_lag_bldg_age_years",
+				"spatial_lag_bldg_effective_age_years",
+				"spatial_lag_bldg_area_finished_sqft",
+				"spatial_lag_land_area_finished_sqft",
+				"spatial_lag_bldg_quality_num",
+				"spatial_lag_bldg_condition_num",
+				"spatial_lag_floor_area_ratio",
+				"spatial_lag_sale_price",
+				"spatial_lag_sale_price_impr_sqft",
+				"spatial_lag_sale_price_land_sqft",
+				"spatial_lag_sale_price_vacant"
+			]
+		},
+		"models": {
+			"main": {
+				"default": {
+					"n_trials": 50,
+					"ind_vars": [
+						"polar_angle",
+						"polar_radius",
+						"bldg_value_depreciated",
+						"bldg_area_finished_sqft",
+						"spatial_lag_bldg_value_depreciated",
+						"proximity_to_golf_courses",
+						"land_area_sqft",
+						"osm_frontage_service_ft"
+					]
+				},
+				"multi_mra": {
+					"model": "multi_mra",
+					"ind_vars": [
+						"bldg_value_depreciated",
+						"bldg_area_finished_sqft",
+						"spatial_lag_bldg_value_depreciated",
+						"proximity_to_golf_courses",
+						"land_area_sqft",
+						"osm_frontage_service_ft"
+					]
+				},
+				"multi_mra_s": {
+					"ind_vars": [
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"xgboost_s": {
+					"model": "xgboost",
+					"n_trials": 50,
+					"ind_vars": [
+						"latitude_norm",
+						"longitude_norm",
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"catboost_s": {
+					"model": "catboost",
+					"use_gpu": false,
+					"n_trials": 20,
+					"ind_vars": [
+						"latitude_norm",
+						"longitude_norm",
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"lightgbm_s": {
+					"model": "lightgbm",
+					"n_trials": 50,
+					"ind_vars": [
+						"latitude_norm",
+						"longitude_norm",
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"gwr_s": {
+					"model": "gwr",
+					"ind_vars": [
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"gwr": {
+					"ind_vars": [
+						"polar_angle",
+						"spatial_lag_bldg_value_depreciated",
+						"bldg_value_depreciated",
+						"bldg_area_finished_sqft",
+						"land_area_sqft"
+					]
+				},
+				"cost_depreciated": {
+					"model": "pass_through",
+					"field": "bldg_value_depreciated"
+				},
+				"cost": {
+					"model": "pass_through",
+					"field": "bldg_value_replacement"
+				}
+			},
+			"vacant": {
+				"default": {
+					"n_trials": 100,
+					"ind_vars": [
+						"polar_angle",
+						"polar_radius",
+						"land_area_sqft",
+						"proximity_to_golf_courses_grandover_golf_course",
+						"proximity_to_golf_courses_sedgefield_country_club",
+						"proximity_to_golf_courses",
+						"spatial_lag_bldg_value_replacement"
+					]
+				},
+				"multi_mra": {
+					"ind_vars": [
+						"polar_angle",
+						"polar_radius",
+						"bldg_value_depreciated",
+						"bldg_area_finished_sqft",
+						"land_area_sqft",
+						"proximity_to_golf_courses",
+						"spatial_lag_bldg_value_depreciated"
+					]
+				},
+				"gwr": {
+					"ind_vars": [
+						"polar_angle",
+						"land_area_sqft",
+						"proximity_to_golf_courses",
+						"spatial_lag_bldg_value_replacement"
+					]
+				}
+			},
+			"prediction": {
+				"default": {
+					"market_value": {
+						"type": "main",
+						"model": "ensemble"
+					},
+					"land_value": {
+						"type": "vacant",
+						"model": "ensemble"
+					}
+				}
+			}
+		},
+		"model_groups": {
+			"__comment": "",
+			"townhome_condo": {
+				"name": "Townhomes & condos",
+				"filter": [
+					"or",
+					"$$ref.filters.th.select_improved",
+					"$$ref.filters.th.select_vacant",
+					"$$ref.filters.condo.select_improved",
+					"$$ref.filters.condo.select_vacant"
+				],
+				"common_area": "$$ref.filters.common_area.select"
+			},
+			"agricultural": {
+				"name": "Agricultural",
+				"filter": [
+					"or",
+					"$$ref.filters.ag.select_improved",
+					"$$ref.filters.ag.select_vacant"
+				]
+			},
+			"multifamily": {
+				"name": "Residential multi-family",
+				"filter": [
+					"or",
+					"$$ref.filters.mf.select_improved",
+					"$$ref.filters.mf.select_vacant"
+				]
+			},
+			"apartment": {
+				"name": "Apartments",
+				"filter": [
+					"or",
+					"$$ref.filters.apt.select_improved",
+					"$$ref.filters.apt.select_vacant"
+				]
+			},
+			"mobile_manufactured": {
+				"name": "Manufactured/mobile home",
+				"filter": [
+					"or",
+					"$$ref.filters.mh.select_improved",
+					"$$ref.filters.mh.select_vacant"
+				]
+			},
+			"commercial": {
+				"name": "Commercial",
+				"filter": [
+					"or",
+					"$$ref.filters.comm.select_improved",
+					"$$ref.filters.comm.select_vacant"
+				]
+			},
+			"public": {
+				"name": "Public/Civic/Institutional",
+				"filter": [
+					"or",
+					"$$ref.filters.public.select_improved",
+					"$$ref.filters.public.select_vacant"
+				]
+			},
+			"single_family": {
+				"name": "Residential single-family",
+				"filter": [
+					"or",
+					"$$ref.filters.sf.select_improved",
+					"$$ref.filters.sf.select_vacant"
+				]
+			}
+		}
+	},
+	"land": {
+		"lycd": {
+			"default": {
+				"location": "neighborhood_custom"
+			}
+		}
+	},
+	"analysis": {
+		"ratio_study": {
+			"trim": {
+				"default": {
+					"max_percent": 0.05
+				}
+			},
+			"skip": [
+				"commercial",
+				"townhome_condo",
+				"agricultural",
+				"mobile_manufactured",
+				"public",
+				"multifamily",
+				"apartment"
+			],
+			"look_back_years": 1,
+			"breakdowns": [
+				{
+					"by": "sale_price",
+					"quantiles": 10
+				},
+				{
+					"by": "bldg_area_finished_sqft",
+					"quantiles": 10
+				},
+				{
+					"by": "bldg_age_years",
+					"slice_size": 10
+				},
+				{
+					"by": "land_area_sqft",
+					"quantiles": 10
+				},
+				{
+					"by": "bldg_quality_txt"
+				},
+				{
+					"by": "bldg_condition_num",
+					"quantiles": 5
+				},
+				{
+					"by": "<loc_neighborhood>"
+				},
+				{
+					"by": "<loc_market_area>"
+				},
+				{
+					"by": "<loc_region>"
+				}
+			]
+		},
+		"horizontal_equity": {
+			"location": "neighborhood_custom",
+			"fields_categorical": [],
+			"fields_numeric": [
+				"land_area_sqft",
+				"bldg_area_finished_sqft",
+				"bldg_quality_num",
+				"bldg_effective_age_years"
+			]
+		},
+		"sales_scrutiny": {
+			"location": "neighborhood_filled",
+			"deed_id": "deed_book_and_page",
+			"invalid_key_file": "in/invalid_sales.csv"
+		},
+		"land_equity": {
+			"location": "neighborhood_filled",
+			"fields_categorical": [
+				"zoning_class"
+			],
+			"fields_numeric": [
+				"land_area_sqft",
+				"geom_rectangularity_num",
+				"geom_aspect_ratio",
+				"elevation_mean",
+				"slope_mean",
+				"noise_mean",
+				"is_geom_complex",
+				"is_geom_irregular"
+			]
+		},
+		"impr_equity": {},
+		"outliers": {
+			"skip": [
+				"public",
+				"mobile_manufactured",
+				"commercial",
+				"townhome_condo",
+				"multifamily",
+				"apartment",
+				"agricultural"
+			],
+			"model_groups": {
+				"default": {
+					"main": "ensemble",
+					"vacant": "ensemble"
+				}
+			}
+		}
+	},
+	"field_classification": {
+		"important": {
+			"fields": {
+				"impr_category": "bldg_style",
+				"land_category": "land_class",
+				"loc_neighborhood": "neighborhood_custom",
+				"loc_market_area": "census_tract",
+				"loc_sub_market_area": "census_block_group"
+			},
+			"locations": [
+				"neighborhood_custom",
+				"neighborhood_filled",
+				"census_block_group",
+				"census_tract",
+				"school_district",
+				"city"
+			],
+			"report_locations": [
+				"census_tract",
+				"school_district",
+				"city"
+			]
+		},
+		"land": {
+			"numeric": [
+				"noise_max",
+				"noise_mean",
+				"dist_to_universities_elon_university_school_of_law",
+				"dist_to_universities_university_of_north_carolina_-_greensboro",
+				"dist_to_universities_north_carolina_agricultural_and_technical_state_university",
+				"dist_to_universities_unc_greensboro_south_campus",
+				"dist_to_universities_unknown",
+				"dist_to_universities_unknown_5",
+				"dist_to_universities_guilford_technical_community_college",
+				"dist_to_universities_north_carolina_at_state_university_farm",
+				"dist_to_universities_guilford_technical_community_college_8",
+				"dist_to_colleges_bennett_college",
+				"dist_to_colleges_greensboro_college",
+				"dist_to_colleges_guilford_college"
+			],
+			"categorical": [
+				"census_block_group",
+				"land_class",
+				"zoning_class",
+				"zoning_desc",
+				"zoning_class_desc",
+				"zoning_category"
+			]
+		},
+		"impr": {
+			"numeric": [
+				"bldg_additions",
+				"bldg_value_replacement",
+				"bldg_value_depreciated",
+				"bldg_outbuilding_value",
+				"bldg_depreciation_total",
+				"bldg_depreciation_percent"
+			],
+			"categorical": [
+				"bldg_class",
+				"bldg_plumbing",
+				"bldg_heating",
+				"bldg_desc"
+			]
+		}
+	},
+	"data_dictionary": {},
+	"ref": {
+		"calc": {
+			"cond_fix_map": {
+				"MSVPO - COMM ONLY 61.00": "MSVPO_COMM_ONLY 61.00"
+			},
+			"qual_to_perc_map": {
+				"Excellent": "AA  275%",
+				"Highest": "AA  275%",
+				"High": "A  180%",
+				"Very Good": "A  180%",
+				"Good": "B  125%",
+				"Above Average": "B  125%",
+				"Average": "C  100%",
+				"GRADE": "C  100%",
+				"Fair": "D  75%",
+				"Low": "E  60%",
+				"Lowest": "E  60%"
+			}
+		},
+		"filters": {
+			"is_vacant": [
+				"<=",
+				"bldg_area_finished_sqft",
+				0
+			],
+			"is_improved": [
+				">",
+				"bldg_area_finished_sqft",
+				0
+			],
+			"not_too_big": [
+				"<=",
+				"land_area_sqft",
+				43560
+			],
+			"th": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.th.building",
+						"$$ref.filters.th.neighborhood",
+						"$$ref.filters.th.land_class"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.th.neighborhood",
+						"$$ref.filters.th.land_class"
+					]
+				],
+				"building": [
+					"or",
+					[
+						"isin",
+						"bldg_desc",
+						[
+							"041-TOWNHOME",
+							"05-PATIOHM",
+							"042-DETACHEDTOWNHOME"
+						]
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"TOWNHOUSE",
+						"TWINHOME"
+					]
+				],
+				"neighborhood": [
+					"contains",
+					"neighborhood",
+					[
+						"TOWNH",
+						"TOWN HOME",
+						"TOWN HOUSE",
+						"TOWNHOM",
+						"TOWNHOME",
+						"TOWNHOUSE",
+						"TOWNHME",
+						"TWIN HOME"
+					]
+				]
+			},
+			"condo": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.condo.building",
+						"$$ref.filters.condo.neighborhood",
+						"$$ref.filters.condo.land_class"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.condo.neighborhood",
+						"$$ref.filters.condo.land_class"
+					]
+				],
+				"building": [
+					"or",
+					[
+						"isin",
+						"bldg_desc",
+						[
+							"04-CONDO"
+						]
+					],
+					[
+						"isin",
+						"bldg_type",
+						[
+							"03-CONDO-CONST"
+						]
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"CONDO"
+					]
+				],
+				"neighborhood": [
+					"contains",
+					"neighborhood",
+					[
+						"CONDO",
+						"CONDOS"
+					]
+				]
+			},
+			"mf": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.mf.building",
+						"$$ref.filters.mf.land_class",
+						"$$ref.filters.mf.zoning"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.mf.land_class",
+						"$$ref.filters.mf.zoning"
+					]
+				],
+				"building": [
+					"isin",
+					"bldg_desc",
+					[
+						"08-DUPLEX/TRIPLEX",
+						"012-TWIN HOME"
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"MULTI-FAMILY<4"
+					]
+				],
+				"zoning": [
+					"or",
+					[
+						"contains",
+						"zoning_desc",
+						[
+							"MULTI-FAMILY",
+							"Multi-family",
+							"Multi-Family",
+							"Multi family",
+							"Multi Family",
+							"MULTI FAMILY"
+						]
+					],
+					[
+						"contains",
+						"zoning",
+						[
+							"CD-RM-5",
+							"CD-RM-12",
+							"CD-RM-18",
+							"RM-5",
+							"RM-12",
+							"RM-18"
+						]
+					]
+				]
+			},
+			"apt": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.apt.neighborhood",
+						"$$ref.filters.apt.land_class"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.apt.neighborhood",
+						"$$ref.filters.apt.land_class"
+					]
+				],
+				"neighborhood": [
+					"contains",
+					"neighborhood",
+					[
+						"APARTMENT"
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"APART",
+						"MULTI-FAMILY5>",
+						"MULTI-FAMILY>5"
+					]
+				]
+			},
+			"mh": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.mh.building",
+						"$$ref.filters.mh.land_class"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.mh.land_class",
+						"$$ref.filters.mh.zoning"
+					]
+				],
+				"building": [
+					"or",
+					[
+						"isin",
+						"bldg_desc",
+						[
+							"02-MANUFHM"
+						]
+					],
+					[
+						"isin",
+						"bldg_type",
+						[
+							"02-MOBILE-HOME-CONST"
+						]
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"SINGLE WIDE MH",
+						"MFG HOM",
+						"MH PARK"
+					]
+				],
+				"zoning": [
+					"or",
+					[
+						"isin",
+						"zoning_category",
+						[
+							"RESIDENTIAL MANUFACTURED/MOBILE HOMES"
+						]
+					],
+					[
+						"isin",
+						"zoning_desc",
+						[
+							"AG-MH-Agricultural, MANUFACTURED HOUSING DISTRICT.",
+							"RS-12-MH-RESIDENTIAL, SINGLE-FAMILY, 3 UNITS PER ACRE, MANUFACTURED HOME",
+							"RM-12-MH-RESIDENTIAL, MULTI-FAMILY, 12 UNITS PER ACRE, MANUFACTURED HOME",
+							"RS-30-MH-RESIDENTIAL, SINGLE-FAMILY, 1.3 UNITS PER ACRE, MANUFACTURED HOME",
+							"RS-40-MH-RESIDENTIAL, SINGLE-FAMILY, MANUFACTURED HOME"
+						]
+					]
+				]
+			},
+			"sf": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					"$$ref.filters.sf.building",
+					"$$ref.filters.sf.land_size"
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					"$$ref.filters.sf.land_size",
+					[
+						"or",
+						"$$ref.filters.sf.zoning1",
+						"$$ref.filters.sf.zoning2",
+						"$$ref.filters.pud.land",
+						"$$ref.filters.sf.land_class"
+					]
+				],
+				"building": [
+					"or",
+					[
+						"isin",
+						"bldg_type",
+						[
+							"01-SFR-CONST"
+						]
+					],
+					[
+						"isin",
+						"bldg_desc",
+						[
+							"01-SFR",
+							"013-TINY HOUSE"
+						]
+					]
+				],
+				"zoning1": [
+					"or",
+					[
+						"isin",
+						"zoning_category",
+						[
+							"RESIDENTIAL SINGLE FAMILY"
+						]
+					],
+					[
+						"isin",
+						"zoning",
+						[
+							"SFR"
+						]
+					],
+					[
+						"contains",
+						"zoning",
+						[
+							"Single family",
+							"Single Family",
+							"Single-family",
+							"Single-Family",
+							"SINGLE FAMILY",
+							"SINGLE-FAMILY"
+						]
+					]
+				],
+				"zoning2": [
+					"and",
+					[
+						"or",
+						[
+							"isin",
+							"zoning",
+							[
+								"SFR"
+							]
+						],
+						[
+							"contains",
+							"zoning",
+							[
+								"Single-Family"
+							]
+						],
+						[
+							"isempty",
+							"zoning_class"
+						],
+						[
+							"isin",
+							"zoning_class",
+							[
+								"MIXED USE"
+							]
+						]
+					],
+					[
+						"isin",
+						"land_class",
+						[
+							"VACANT",
+							"COMMON AREA"
+						]
+					]
+				],
+				"land_class": [
+					"and",
+					[
+						"isempty",
+						"zoning_category"
+					],
+					[
+						"isin",
+						"land_class",
+						[
+							"RESIDENTIAL"
+						]
+					]
+				],
+				"land_size": [
+					"<=",
+					"land_area_sqft",
+					87120
+				]
+			},
+			"comm": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.comm.building",
+						"$$ref.filters.comm.land_class",
+						"$$ref.filters.comm.neighborhood"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.comm.neighborhood",
+						"$$ref.filters.comm.land_class",
+						"$$ref.filters.comm.zoning"
+					]
+				],
+				"building": [
+					"isin",
+					"bldg_desc",
+					[
+						"014-BED&BREAKFST"
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"IND",
+						"COMM",
+						"OFFICE",
+						"RETAIL",
+						"HOTEL/MOTEL",
+						"FUNERAL HM/CEMETERY",
+						"ASSIST LIV/SKILLCARE",
+						"GOLF COURSE",
+						"PETROL/GAS",
+						"UTILITY USE",
+						"RAILROAD CORRIDOR",
+						"MED",
+						"QUARR"
+					]
+				],
+				"neighborhood": [
+					"isin",
+					"neighborhood",
+					[
+						"MIXED COMMERCIAL",
+						"6892C01-NORTH MAIN HP"
+					]
+				],
+				"zoning": [
+					"or",
+					[
+						"isin",
+						"zoning_category",
+						[
+							"UNIVERSITY",
+							"COMMERCIAL",
+							"INDUSTRIAL",
+							"BUSINESS",
+							"OFFICE"
+						]
+					],
+					[
+						"isin",
+						"zoning",
+						[
+							"CD-C-M",
+							"IND",
+							"TO",
+							"MS",
+							"OI",
+							"I",
+							"MS-A",
+							"MS-B",
+							"MS-C",
+							"MS-D",
+							"LB-Limited Business"
+						]
+					],
+					[
+						"contains",
+						"zoning",
+						[
+							"CENTRAL BUSINESS DISTRICT",
+							"General Business",
+							"Industrial",
+							"INDUSTRIAL",
+							"Commercial",
+							"COMMERCIAL",
+							"Limited Business"
+						]
+					],
+					[
+						"isin",
+						"zoning_desc",
+						[
+							"Auto-Oriented"
+						]
+					],
+					[
+						"isin",
+						"zoning_class",
+						[
+							"COMMERCIAL",
+							"INDUSTRIAL"
+						]
+					]
+				]
+			},
+			"public": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.public.land_class",
+						"$$ref.filters.public.neighborhood"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.public.land_class",
+						"$$ref.filters.public.neighborhood",
+						"$$ref.filters.public.zoning"
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"CIVIC",
+						"GOV OWNED",
+						"INSTITUTIONAL",
+						"REC/PARK",
+						"AIRPORT",
+						"SCHOOL/COLL/UNIV"
+					]
+				],
+				"neighborhood": [
+					"contains",
+					"neighborhood",
+					[
+						"AIRPORT"
+					]
+				],
+				"zoning": [
+					"or",
+					[
+						"contains",
+						"zoning_class",
+						[
+							"CIVIC"
+						]
+					],
+					[
+						"contains",
+						"zoning_category",
+						[
+							"CIVIC",
+							"INSTITUTIONAL"
+						]
+					],
+					[
+						"contains",
+						"zoning",
+						[
+							"Public",
+							"Institutional",
+							"PNR-PARKS"
+						]
+					],
+					[
+						"isin",
+						"zoning",
+						[
+							"PNR",
+							"PDL",
+							"AR-AIRPORT DISTRICT",
+							"OSRD",
+							"UMU - University Mixed Use"
+						]
+					],
+					[
+						"isin",
+						"zoning_desc",
+						[
+							"Parkland and Natural Resource Areas"
+						]
+					]
+				]
+			},
+			"ag": {
+				"select_improved": [
+					"and",
+					"$$ref.filters.is_improved",
+					[
+						"or",
+						"$$ref.filters.ag.land_class",
+						"$$ref.filters.ag.zoning"
+					]
+				],
+				"select_vacant": [
+					"and",
+					"$$ref.filters.is_vacant",
+					[
+						"or",
+						"$$ref.filters.ag.land_class",
+						"$$ref.filters.ag.zoning"
+					]
+				],
+				"land_class": [
+					"isin",
+					"land_class",
+					[
+						"AGRI/HORT"
+					]
+				],
+				"zoning": [
+					"or",
+					[
+						"isin",
+						"zoning",
+						[
+							"AG-SUP",
+							"AG-AGRICULTURAL",
+							"AG-Agricultural"
+						]
+					],
+					[
+						"isin",
+						"zoning_category",
+						[
+							"AGRICULTURE"
+						]
+					],
+					[
+						"isin",
+						"zoning_class",
+						[
+							"AGRICULTURE"
+						]
+					]
+				]
+			},
+			"common_area": {
+				"select": [
+					"and",
+					[
+						"isin",
+						"land_class",
+						[
+							"COMMON AREA"
+						]
+					],
+					[
+						">=",
+						"land_area_sqft",
+						4000
+					]
+				]
+			},
+			"pud": {
+				"zoning": [
+					"or",
+					[
+						"isin",
+						"zoning",
+						[
+							"PUD"
+						]
+					],
+					[
+						"contains",
+						"zoning",
+						[
+							"PLANNED UNIT DEVELOPMENT"
+						]
+					],
+					[
+						"isin",
+						"zoning_class",
+						[
+							"PLANNED UNIT DEVELOPMENT DISTRICT"
+						]
+					],
+					[
+						"isin",
+						"zoning_category",
+						[
+							"PLANNED DEVELOPMENT",
+							"PLANNED UNIT DEVELOPMENT"
+						]
+					]
+				],
+				"land": [
+					"and",
+					"$$ref.filters.pud.zoning",
+					[
+						"or",
+						[
+							"isin",
+							"land_class",
+							[
+								"VACANT",
+								"DEVELOPMT RESTRICTED",
+								"RESIDENTIAL",
+								"COMMON AREA"
+							]
+						],
+						[
+							"isempty",
+							"land_class",
+							"str:"
+						]
+					]
+				]
+			}
+		}
+	}
+}

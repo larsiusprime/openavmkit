@@ -40,7 +40,7 @@ Any key starting with double underscore is stripped before settings are used. JS
 }
 ```
 
-Real example: [notebooks/pipeline/data/us-nc-guilford/in/settings.json](notebooks/pipeline/data/us-nc-guilford/in/settings.json) has dozens of `__comment`, `__comment1`, `__commented_out_characteristics`, etc.
+Real example: [the us-nc-guilford settings](openavmkit/resources/examples/us-nc-guilford/settings.json) has dozens of `__comment`, `__comment1`, `__commented_out_characteristics`, etc.
 
 **Don't confuse with single underscore.** A single-underscore key (e.g. `"_run"`) is *not* stripped — it's just a key that doesn't match what the loader looks for. That can have side effects, but it's not a documented disable convention.
 
@@ -99,15 +99,14 @@ If a helper for the setting you need doesn't exist, consider adding one rather t
 
 ### Where example settings live
 
-`notebooks/pipeline/data/<locality>/in/settings.json` — every supported locality has one. They're the best learning resource.
+A locality's settings are at `notebooks/pipeline/data/<locality>/in/settings.json`, which git ignores. The example localities' settings are kept in git, in [openavmkit/resources/examples](openavmkit/resources/examples), and `get_example` copies them there. They're the best learning resource.
 
 The **canonical examples** to read first are:
 
-- [us-nc-guilford](notebooks/pipeline/data/us-nc-guilford/in/settings.json) — Guilford County, NC
-- [us-va-petersburgcity](notebooks/pipeline/data/us-va-petersburgcity/in/settings.json) — Petersburg City, VA
-- [us-pa-philadelphia](notebooks/pipeline/data/us-pa-philadelphia/in/settings.json) — Philadelphia, PA
+- [us-nc-guilford](openavmkit/resources/examples/us-nc-guilford/settings.json) — Guilford County, NC
+- [us-va-petersburgcity](openavmkit/resources/examples/us-va-petersburgcity/settings.json) — Petersburg City, VA
 
-These three cover the breadth of supported features and idioms. Reach for them before writing a settings file from scratch.
+These two cover the breadth of supported features and idioms. Reach for them before writing a settings file from scratch.
 
 ### Adding a new setting
 
@@ -210,6 +209,16 @@ Add a `_enrich_df_<source>` function in [openavmkit/data.py](openavmkit/data.py)
 
 If its column names can't be known ahead of time (they depend on the user's ids or data, as `data.process.enrich.frontage`'s do), they can't be listed in the template's `field_classification`. Derive their classification from the settings instead and fold it into the `get_fields_*` getters: see `get_frontage_fields` in [openavmkit/utilities/settings.py](openavmkit/utilities/settings.py). An unclassified column is invisible to the models and to the vacant-parcel land/improvement logic.
 
+### Example localities
+
+`get_example` ([openavmkit/examples.py](openavmkit/examples.py)) gives users an example's settings, which are in git, and its data, which is in public storage. `manifest.json`, beside the settings, pins the data's version and every file's checksum, so each release uses the data it was tested with.
+
+- **Changing only settings:** edit `openavmkit/resources/examples/<slug>/settings.json`. The data needs no new version.
+- **Changing data:** published files are never replaced. Build a new version, named by year and month, with [tools/build_example.py](tools/build_example.py), run the notebooks on it, publish it, and commit the new manifest. Save changes up for a release rather than publishing each one.
+- **Raising `_STREETS_VERSION`:** the examples' street files are then out of date, and `tests/test_examples.py` fails until new ones are published.
+- **Owner details are left out.** `RECIPES` in the build tool lists the columns to drop, and `build` prints any other column that holds owners' names or mailing addresses. Read that list: names also turn up in legal descriptions and under column names that a shapefile cut short.
+- **Keep a version** for as long as a release we support uses it.
+
 ---
 
 ## 8. Memory hooks (for AI agents)
@@ -239,6 +248,7 @@ and will silently go stale if you don't touch them:
 - **[CITATION.cff](CITATION.cff) — bump `version` and `date-released` on every release.** Nothing
   validates or generates them, so a stale entry means academics cite the wrong version. They must
   match the tag being cut and its release date.
+- **The example localities** — run the notebooks on both (CI runs only Petersburg), and check that the manifests name the data the release should use.
 
 ---
 
