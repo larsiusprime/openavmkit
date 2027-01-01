@@ -135,6 +135,10 @@ class SFTPService(CloudService):
                     )
                 time.sleep(2)  # Wait before retry
 
+    def place(self) -> str:
+        c = self.credentials
+        return f"sftp:{c.username}@{c.hostname}:{c.port}/{self.base_path}"
+
     def list_files(self, remote_path: str) -> list[CloudFile]:
         """List all the files at the given path on the SFTP server, and in the folders inside it
 
