@@ -1,11 +1,12 @@
 """Time adjustment brings sale prices to the valuation date (modeling.metadata.valuation_date): a sale on that day
 is left as it is, earlier sales are brought forward, later sales are brought back. With no valuation date set,
-prices are brought to the last day of the schedule, as before."""
+it's January 1 of this year, as in the rest of OpenAVMKit."""
 
 import numpy as np
 import pandas as pd
 
 from openavmkit.time_adjustment import apply_time_adjustment
+from openavmkit.utilities.settings import get_valuation_date
 
 
 def _write(tmp_path, text):
@@ -76,7 +77,20 @@ def test_a_valuation_date_before_the_first_sale_is_held_flat(tmp_path, monkeypat
     assert np.isclose(f["s0"], 1.0) and np.isclose(f["s1"], 100 / 120)
 
 
-def test_without_a_valuation_date_prices_go_to_the_last_day(tmp_path, monkeypatch):
+def test_without_a_valuation_date_it_is_january_1_of_this_year(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    year = get_valuation_date({}).year
+    index = f"period,index\n{year - 1},100\n{year},110\n{year + 1},120\n"
+    f = _factors(
+        apply_time_adjustment(
+            _sales([f"{year - 1}-01-01", f"{year}-01-01", f"{year + 1}-01-01"]), _settings(_write(tmp_path, index))
+        )
+    )
+    assert np.isclose(f["s0"], 110 / 100) and np.isclose(f["s1"], 1.0) and np.isclose(f["s2"], 110 / 120)
+
+
+def test_without_a_valuation_date_older_sales_go_to_the_last_day(tmp_path, monkeypatch):
+    # They all sold before January 1 of this year, so the last day's level stands for it.
     monkeypatch.chdir(tmp_path)
     settings = _settings(_write(tmp_path, INDEX))
     f = _factors(apply_time_adjustment(_sales(["2022-01-01", "2024-01-01"]), settings))

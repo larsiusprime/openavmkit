@@ -171,7 +171,7 @@ def apply_time_adjustment(
     """
     Compute time adjustment multipliers and apply them to bring sale prices to the valuation date
     (``modeling.metadata.valuation_date``): earlier sales forward, later ones back. With no valuation
-    date set, prices are brought to the last day of the schedule.
+    date set, it's January 1 of this year (``get_valuation_date``).
 
     Parameters
     ----------
@@ -316,14 +316,11 @@ def _anchor(df_time: pd.DataFrame, settings: dict) -> pd.DataFrame:
     """A daily schedule based at the valuation date (``modeling.metadata.valuation_date``): a sale on that day keeps
     its price, earlier sales are brought forward to it and later ones back. A valuation date outside the schedule
     takes the level of its nearest day (no trend is carried past what the schedule says). With no valuation date
-    set, the schedule is based at its last day."""
+    set, it's January 1 of this year, as everywhere else (``get_valuation_date``)."""
     out = df_time.copy()
     level = pd.Series(out["start_indexed"].to_numpy(dtype=float), index=pd.to_datetime(out["period"])).sort_index()
-    if settings.get("modeling", {}).get("metadata", {}).get("valuation_date") is None:
-        base = level.iloc[-1]
-    else:
-        day = pd.Timestamp(get_valuation_date(settings))
-        base = level.iloc[0] if day < level.index[0] else level.asof(day)
+    day = pd.Timestamp(get_valuation_date(settings))
+    base = level.iloc[0] if day < level.index[0] else level.asof(day)
     out["end_indexed"] = out["start_indexed"] / base
     out["correction_factor"] = 1 / out["end_indexed"]
     return out
@@ -373,7 +370,7 @@ def apply_time_adjustment_per_model_group(
     """
     Compute time adjustment multipliers and apply them to bring sale prices to the valuation date
     (``modeling.metadata.valuation_date``): earlier sales forward, later ones back. With no valuation
-    date set, prices are brought to the last day of the schedule.
+    date set, it's January 1 of this year (``get_valuation_date``).
 
     Parameters
     ----------

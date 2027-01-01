@@ -309,7 +309,7 @@ and GIS files are read through GDAL, which reads a shapefile's `.cpg`.
 
 ## 3. Time adjustment
 
-Sale prices are brought to the **valuation date** (`modeling.metadata.valuation_date`): earlier sales forward, later ones back, and a sale on that day keeps its price. A valuation date outside a group's schedule takes its nearest day's level; no trend is carried past the data. With no valuation date set, prices are brought to the schedule's last day. This holds whether the schedule is worked out from the group's sales, read from a file or borrowed.
+Sale prices are brought to the **valuation date** (`modeling.metadata.valuation_date`): earlier sales forward, later ones back, and a sale on that day keeps its price. A valuation date outside a group's schedule takes its nearest day's level; no trend is carried past the data. With no valuation date set, it's January 1 of the current year, as in the rest of OpenAVMKit, so set one: otherwise the same data can give different values next year. This holds whether the schedule is worked out from the group's sales, read from a file or borrowed.
 
 If you change the valuation date, or upgrade from a version that brought prices to each group's last sale (0.8.0 or earlier), re-run from `02-clean.ipynb` with its checkpoints cleared. Otherwise the old adjusted prices are loaded from the checkpoint.
 
