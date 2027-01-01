@@ -358,8 +358,15 @@ The synchronization function is very simple:
 
 - Files on your local disk not present on the cloud will be uploaded
 - Files on the cloud not present on your local disk will be downloaded
-- Files on your local disk more recently modified than those on the cloud will be uploaded
-- Files on the cloud more recently modified than those on your local disk will be downloaded
+- Files you changed since the last sync will be uploaded
+- Files changed on the cloud since the last sync will be downloaded
+- Files changed in both places are left alone, and named. To take the cloud's copy, delete yours and sync again. To replace the cloud's with yours, run `cloud_sync(locality, keep_mine=True)`, which does so for every such file
 
-That's it. Note that this doesn't handle the case where you've deleted files you no longer need. 
+With `read_only` access nothing is uploaded, and files you changed are kept.
+
+What each file was at the last sync is recorded in `.cloud-sync.json`, beside `in/`. A file that isn't in it yet, as in a folder synced by OpenAVMKit 0.8 or earlier, goes by whichever copy is newer. If that's the cloud's and it differs, yours is first saved in `cloud_sync_backups/`.
+
+A download that is cut off leaves your file as it was. Sync again to get the new one.
+
+Note that this doesn't handle the case where you've deleted files you no longer need. 
 Deletions will not be synced, so you may need to manually remove files from both locations in order to keep them from coming back next time you sync.

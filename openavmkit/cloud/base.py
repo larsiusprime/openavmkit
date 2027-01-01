@@ -1,6 +1,10 @@
 # This file lets us abstract remote storage services (Azure, AWS, etc.) into a common interface
 import fnmatch
+import hashlib
+import json
 import os
+import shutil
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
@@ -15,6 +19,10 @@ CloudType = Literal[
 ]
 
 CloudAccess = Literal["read_only", "read_write"]
+
+# Both are kept beside the synced folder, not in it, so that they are never synced themselves
+SYNC_RECORD = ".cloud-sync.json"
+SYNC_BACKUPS = "cloud_sync_backups"
 
 
 class CloudFile:
@@ -142,8 +150,13 @@ class CloudService:
         dry_run: bool = False,
         verbose: bool = False,
         ignore_paths: list[str] = None,
+        keep_mine: bool = False,
     ):
         """Synchronize files between your local computer and the cloud storage service.
+
+        What each file was when it was last synced is recorded beside ``local_folder``. A file changed on one side only is
+        copied to the other. A file changed on both sides is left alone, and named, unless ``keep_mine`` is True. A file with no
+        record yet goes by which side is newer, and the local copy is backed up before it is replaced.
 
         Parameters
         ----------
@@ -159,7 +172,14 @@ class CloudService:
             Whether to print verbose output. Default is False.
         ignore_paths : list[str], optional
             List of paths that should NOT be synchronized. Anything within a matching directory will be skipped over.
+        keep_mine : bool, optional
+            Whether to upload the local copy of a file that was changed on both sides, replacing the cloud's. Needs write
+            access. Default is False.
         """
+        record = _SyncRecord(local_folder)
+        conflicts = []
+        uploaded = {}
+
         # Build a dictionary of remote files: {relative_path: file}
         remote_files = {}
         if verbose:
@@ -298,12 +318,37 @@ class CloudService:
                     )
                 _print_download(file.name, local_file_path)
                 if not dry_run:
-                    self.download_file(file, local_file_path)
+                    self._download_whole(file, local_file_path, local_folder)
+                    record.synced(file, local_file_path)
             else:
                 if os.path.isdir(local_file_path):
                     continue
 
-                # Both sides exist: compare file size and last modified timestamp.
+                # Both sides exist, and we know what they were when last synced: see which side changed.
+                if record.knows(rel_path):
+                    remote_changed = record.remote_changed(file)
+                    local_changed = record.local_changed(rel_path, local_file_path)
+                    if local_changed and remote_changed and not (keep_mine and self.write):
+                        conflicts.append(local_file_path)
+                    elif local_changed:
+                        if self.write:
+                            _print_upload(file.name, local_file_path)
+                            if not dry_run:
+                                record.forget(rel_path)
+                                self.upload_file(file.name, local_file_path)
+                                uploaded[rel_path] = local_file_path
+                        elif verbose:
+                            print(f"{rel_path}: You changed this file. Keeping yours.")
+                    elif remote_changed:
+                        _print_download(file.name, local_file_path)
+                        if not dry_run:
+                            self._download_whole(file, local_file_path, local_folder)
+                            record.synced(file, local_file_path)
+                    elif verbose:
+                        print(f"{rel_path}: Files are in sync. No action needed.")
+                    continue
+
+                # No record of it: compare file size and last modified timestamp.
                 local_size = os.path.getsize(local_file_path)
                 remote_size = file.size
 
@@ -337,13 +382,15 @@ class CloudService:
                         print("  Remote file is newer. Downloading remote version...")
                     _print_download(file.name, local_file_path)
                     if not dry_run:
-                        self.download_file(file, local_file_path)
+                        self._download_whole(file, local_file_path, local_folder, backup=True)
+                        record.synced(file, local_file_path)
                 elif self.write and (local_mod_time_utc > remote_mod_time_utc):
                     if verbose:
                         print("  Local file is newer. Uploading local version...")
                     _print_upload(file.name, local_file_path)
                     if not dry_run:
                         self.upload_file(file.name, local_file_path)
+                        uploaded[rel_path] = local_file_path
 
         # Process files that exist locally but not remotely.
         for entry in local_files:
@@ -360,7 +407,96 @@ class CloudService:
                     )
                 _print_upload(remote_path, local_file_path)
                 if not dry_run:
+                    record.forget(remote_path)
                     self.upload_file(remote_path, local_file_path)
+                    uploaded[remote_path] = local_file_path
+
+        if uploaded:
+            # The cloud sets an uploaded file's date, so ask for it
+            for file in self.list_files(remote_folder):
+                if file.name in uploaded:
+                    record.synced(file, uploaded[file.name])
+
+        if conflicts:
+            print(
+                f"Changed both here and on the cloud since the last sync, so left as they are: {', '.join(conflicts)}. To take the "
+                "cloud's copy, delete yours and sync again."
+                + (" To replace the cloud's with yours, sync with keep_mine=True." if self.write else "")
+            )
+
+    def _download_whole(self, file: CloudFile, local_file_path: str, local_folder: str, backup: bool = False):
+        """Download a file, and put it in place only once all of it has arrived.
+
+        A download that fails leaves the local file as it was.
+        """
+        beside = os.path.dirname(os.path.realpath(local_folder))
+        with tempfile.TemporaryDirectory(prefix=".cloud-sync-", dir=beside) as folder:
+            part = os.path.join(folder, os.path.basename(local_file_path))
+            self.download_file(file, part)
+            size = os.path.getsize(part)
+            if size != file.size:
+                raise IOError(
+                    f"Download of '{file.name}' was cut off: got {size:,} of {file.size:,} bytes. Your local files are unchanged; sync again."
+                )
+            if backup and _sha256(part) != _sha256(local_file_path):
+                when = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
+                kept = os.path.join(beside, SYNC_BACKUPS, when, os.path.relpath(local_file_path, local_folder))
+                os.makedirs(os.path.dirname(kept), exist_ok=True)
+                shutil.copy2(local_file_path, kept)
+                print(f"The cloud's '{local_file_path}' is newer. Your copy is saved in '{_fix_path_slashes(kept)}'.")
+            os.replace(part, local_file_path)
+
+
+class _SyncRecord:
+    """What each file was, here and on the cloud, when it was last synced."""
+
+    def __init__(self, local_folder: str):
+        self.path = os.path.join(os.path.dirname(os.path.realpath(local_folder)), SYNC_RECORD)
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.files = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            self.files = {}
+
+    def knows(self, name: str) -> bool:
+        return name in self.files
+
+    def remote_changed(self, file: CloudFile) -> bool:
+        was = self.files[file.name]
+        return [file.last_modified_utc.isoformat(), file.size] != [was["remote_modified"], was["remote_size"]]
+
+    def local_changed(self, name: str, local_file_path: str) -> bool:
+        was = self.files[name]
+        stat = os.stat(local_file_path)
+        if [stat.st_mtime_ns, stat.st_size] == [was["local_mtime_ns"], was["local_size"]]:
+            return False
+        return _sha256(local_file_path) != was["sha256"]
+
+    def synced(self, file: CloudFile, local_file_path: str):
+        stat = os.stat(local_file_path)
+        self.files[file.name] = {
+            "remote_modified": file.last_modified_utc.isoformat(),
+            "remote_size": file.size,
+            "local_mtime_ns": stat.st_mtime_ns,
+            "local_size": stat.st_size,
+            "sha256": _sha256(local_file_path),
+        }
+        self._save()
+
+    def forget(self, name: str):
+        if self.files.pop(name, None):
+            self._save()
+
+    def _save(self):
+        # Saved after every file, so that a sync that stops part way keeps what it did
+        with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.files, f, indent=1)
+        os.replace(self.path + ".tmp", self.path)
+
+
+def _sha256(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _should_ignore(rel_path: str, remote_path: str, ignore_paths, *, verbose=False):

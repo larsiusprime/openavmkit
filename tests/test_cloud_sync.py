@@ -1,0 +1,141 @@
+"""Cloud sync, against a cloud that is a dictionary. Dates are set by hand, so no test waits."""
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from openavmkit.cloud.base import SYNC_BACKUPS, SYNC_RECORD, CloudFile, CloudService
+
+NOW = datetime.now(timezone.utc)
+SETTINGS = "us/nc/place/settings.json"
+
+
+class FakeCloud(CloudService):
+    def __init__(self, access="read_write"):
+        super().__init__("azure", None, access)
+        self.files = {}  # name: (content, when)
+        self.cut_off = None  # None, "error" or "short"
+        self.uploads = []
+
+    def put(self, name, content, days):
+        self.files[name] = (content, NOW + timedelta(days=days))
+
+    def list_files(self, remote_path):
+        return [CloudFile(n, when, len(c)) for n, (c, when) in self.files.items() if n.startswith(remote_path)]
+
+    def download_file(self, remote_file, local_file_path):
+        super().download_file(remote_file, local_file_path)
+        content = self.files[remote_file.name][0]
+        with open(local_file_path, "wb") as f:
+            f.write(content[: len(content) // 2] if self.cut_off else content)
+        if self.cut_off == "error":
+            raise ConnectionError("dropped")
+
+    def upload_file(self, remote_file_path, local_file_path):
+        super().upload_file(remote_file_path, local_file_path)
+        self.uploads.append(remote_file_path)
+        self.files[remote_file_path] = (Path(local_file_path).read_bytes(), datetime.now(timezone.utc))
+
+    def sync(self, **kwargs):
+        self.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=["cloud.json"], **kwargs)
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "in").mkdir()
+    return tmp_path / "in" / "settings.json"
+
+
+def write(path, content, days=0):
+    path.write_bytes(content)
+    when = (NOW + timedelta(days=days)).timestamp()
+    os.utime(path, (when, when))
+
+
+@pytest.mark.parametrize("access", ["read_only", "read_write"])
+def test_my_edits_survive_a_newer_file_on_the_cloud(local, capsys, access):
+    cloud = FakeCloud(access)
+    cloud.put(SETTINGS, b"original", days=-9)
+    cloud.sync()
+    write(local, b"my edits", days=1)
+    cloud.put(SETTINGS, b"theirs, newer", days=2)
+    cloud.sync()
+    assert local.read_bytes() == b"my edits" and cloud.files[SETTINGS][0] == b"theirs, newer"
+    out = capsys.readouterr().out
+    assert "Changed both here and on the cloud" in out and ("keep_mine" in out) == (access == "read_write")
+
+    local.unlink()  # as the message says, to take the cloud's
+    cloud.sync()
+    assert local.read_bytes() == b"theirs, newer"
+
+
+def test_their_edits_survive_my_newer_ones_unless_i_say_so(local):
+    cloud = FakeCloud()
+    cloud.put(SETTINGS, b"original", days=-9)
+    cloud.sync()
+    cloud.put(SETTINGS, b"theirs", days=1)
+    write(local, b"my edits, newer", days=2)
+    cloud.sync()
+    assert cloud.files[SETTINGS][0] == b"theirs"
+    cloud.sync(keep_mine=True)
+    assert cloud.files[SETTINGS][0] == b"my edits, newer"
+    cloud.sync()
+    assert cloud.uploads == [SETTINGS]  # settled
+
+
+def test_a_change_on_one_side_is_copied_whatever_the_dates_say(local):
+    cloud = FakeCloud()
+    cloud.put(SETTINGS, b"original", days=-9)
+    cloud.sync()
+    write(local, b"0riginal", days=-20)  # same size, older date
+    cloud.sync()
+    assert cloud.files[SETTINGS][0] == b"0riginal"
+    cloud.put(SETTINGS, b"theirs", days=-15)
+    cloud.sync()
+    assert local.read_bytes() == b"theirs"
+    cloud.sync()
+    os.utime(local)  # touched, not changed
+    cloud.sync()
+    assert cloud.uploads == [SETTINGS]
+
+
+def test_without_a_record_the_newer_wins_and_mine_is_backed_up(local):
+    cloud = FakeCloud()
+    write(local, b"mine", days=-5)
+    cloud.put(SETTINGS, b"theirs, newer", days=0)
+    cloud.sync()
+    assert local.read_bytes() == b"theirs, newer"
+    backups = [p for p in (local.parents[1] / SYNC_BACKUPS).rglob("*") if p.is_file()]
+    assert [(p.name, p.read_bytes()) for p in backups] == [("settings.json", b"mine")]
+    cloud.sync()
+    assert cloud.uploads == []  # the record and the backup are not synced
+
+
+@pytest.mark.parametrize("cut_off", ["error", "short"])
+@pytest.mark.parametrize("had_one", [True, False])
+def test_a_download_that_is_cut_off_changes_nothing(local, cut_off, had_one):
+    cloud = FakeCloud()
+    if had_one:
+        write(local, b"good", days=-5)
+    cloud.put(SETTINGS, b"a longer, newer file", days=0)
+    cloud.cut_off = cut_off
+    with pytest.raises(OSError):  # ConnectionError is one
+        cloud.sync()
+    assert (local.read_bytes() == b"good") if had_one else not local.exists()
+    assert sorted(p.name for p in local.parents[1].iterdir()) == ["in"]  # nothing left behind
+
+    cloud.cut_off = None
+    cloud.sync()
+    assert local.read_bytes() == b"a longer, newer file" and cloud.uploads == []
+
+
+def test_a_dry_run_changes_nothing(local):
+    cloud = FakeCloud()
+    write(local, b"mine", days=-5)
+    cloud.put(SETTINGS, b"theirs", days=0)
+    cloud.put("us/nc/place/geo/new.parquet", b"new", days=0)
+    cloud.sync(dry_run=True)
+    assert local.read_bytes() == b"mine" and cloud.uploads == []
+    assert not (local.parents[1] / SYNC_RECORD).exists() and not (local.parents[1] / SYNC_BACKUPS).exists()

@@ -1459,6 +1459,7 @@ def cloud_sync(
     verbose: bool = False,
     dry_run: bool = False,
     ignore_paths: list = None,
+    keep_mine: bool = False,
 ) -> None:
     """
     Synchronize local files to cloud storage.
@@ -1475,6 +1476,9 @@ def cloud_sync(
         If True, simulates the sync without performing any changes. Defaults to False.
     ignore_paths : list, optional
         List of file paths or patterns to ignore during sync. Defaults to None.
+    keep_mine : bool, optional
+        A file changed both here and on the cloud since the last sync is left alone, and named. If True, yours is uploaded
+        and replaces the cloud's. Needs write access. Defaults to False.
     """
     
     cloud_settings = cloud.load_cloud_settings()
@@ -1503,6 +1507,7 @@ def cloud_sync(
         dry_run=dry_run,
         verbose=verbose,
         ignore_paths=ignore_paths,
+        keep_mine=keep_mine,
     )
 
 
