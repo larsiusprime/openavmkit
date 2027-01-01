@@ -139,3 +139,122 @@ def test_a_dry_run_changes_nothing(local):
     cloud.sync(dry_run=True)
     assert local.read_bytes() == b"mine" and cloud.uploads == []
     assert not (local.parents[1] / SYNC_RECORD).exists() and not (local.parents[1] / SYNC_BACKUPS).exists()
+
+
+def test_hugging_face_lists_every_file(monkeypatch):
+    """The listing can be read only once, so looking at its first entry lost it."""
+    pytest.importorskip("huggingface_hub")
+    from types import SimpleNamespace
+
+    from huggingface_hub.errors import EntryNotFoundError
+
+    from openavmkit.cloud import huggingface as hf
+
+    service = hf.HuggingFaceService(hf.HuggingFaceCredentials("token"), "me/data", "read_only")
+    names = ["us/nc/place/a.csv", "us/nc/place/geo/b.parquet"]
+
+    def tree(**kwargs):
+        yield from (SimpleNamespace(rfilename=n, size=3, last_commit=SimpleNamespace(date=NOW)) for n in names)
+
+    def nothing_there(**kwargs):
+        raise EntryNotFoundError("404")
+        yield
+
+    monkeypatch.setattr(service.api, "list_repo_tree", tree)
+    assert [f.name for f in service.list_files("us/nc/place/")] == names
+    monkeypatch.setattr(service.api, "list_repo_tree", nothing_there)
+    assert service.list_files("us/nc/place/") == []
+
+
+@pytest.fixture
+def sftp_server(tmp_path):
+    """A real SFTP server on this computer. Its root is a folder, and people log in to /home."""
+    paramiko = pytest.importorskip("paramiko")
+    import socket
+    import threading
+
+    root = tmp_path / "server"
+    (root / "home").mkdir(parents=True)
+
+    class Login(paramiko.ServerInterface):
+        def check_auth_password(self, username, password):
+            return paramiko.AUTH_SUCCESSFUL
+
+        def get_allowed_auths(self, username):
+            return "password"
+
+        def check_channel_request(self, kind, chanid):
+            return paramiko.OPEN_SUCCEEDED
+
+    class Files(paramiko.SFTPServerInterface):
+        def real(self, path):
+            return str(root) + os.path.normpath(os.path.join("/home", path))
+
+        def canonicalize(self, path):
+            return os.path.normpath(os.path.join("/home", path))
+
+        def _try(self, action):
+            try:
+                return action()
+            except OSError as e:
+                return paramiko.SFTPServer.convert_errno(e.errno)
+
+        def list_folder(self, path):
+            p = self.real(path)
+            return self._try(lambda: [paramiko.SFTPAttributes.from_stat(os.stat(os.path.join(p, n)), n) for n in os.listdir(p)])
+
+        def stat(self, path):
+            return self._try(lambda: paramiko.SFTPAttributes.from_stat(os.stat(self.real(path))))
+
+        def mkdir(self, path, attr):
+            return self._try(lambda: os.mkdir(self.real(path)) or paramiko.SFTP_OK)
+
+        def open(self, path, flags, attr):
+            def start():
+                f = os.fdopen(os.open(self.real(path), flags, 0o644), "wb" if flags & os.O_WRONLY else "rb")
+                handle = paramiko.SFTPHandle(flags)
+                handle.filename, handle.readfile, handle.writefile = path, f, f
+                handle.stat = lambda: paramiko.SFTPAttributes.from_stat(os.fstat(f.fileno()))
+                return handle
+
+            return self._try(start)
+
+    listener = socket.create_server(("127.0.0.1", 0))
+    key = paramiko.RSAKey.generate(2048)
+    transports = []
+
+    def serve():
+        connection, _ = listener.accept()
+        transport = paramiko.Transport(connection)
+        transports.append(transport)
+        transport.add_server_key(key)
+        transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Files)
+        transport.start_server(server=Login())
+
+    threading.Thread(target=serve, daemon=True).start()
+    yield root, listener.getsockname()[1]
+    for transport in transports:
+        transport.close()
+    listener.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the test's server needs POSIX paths")
+@pytest.mark.parametrize("base, folder", [("/data", "data"), ("./openavmkit", "home/openavmkit")])
+def test_sftp_syncs_the_folders_inside(local, sftp_server, base, folder):
+    from openavmkit.cloud.sftp import SFTPCredentials, SFTPService
+
+    root, port = sftp_server
+    remote = root / folder / "us/nc/place"
+    (remote / "geo/deep").mkdir(parents=True)
+    (remote / "settings.json").write_bytes(b"{}")
+    (remote / "geo/deep/zoning.parquet").write_bytes(b"zoning")
+    (local.parent / "osm").mkdir()
+    write(local.parent / "osm" / "streets.parquet", b"streets")
+
+    with SFTPService(SFTPCredentials("127.0.0.1", port, "me", "secret"), "read_write", base) as service:
+        service.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=[])
+        assert (local.parent / "geo/deep/zoning.parquet").read_bytes() == b"zoning"
+        assert (remote / "osm/streets.parquet").read_bytes() == b"streets"
+        write(local.parent / "geo/deep/zoning.parquet", b"rezoned")
+        service.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=[])
+        assert (remote / "geo/deep/zoning.parquet").read_bytes() == b"rezoned"

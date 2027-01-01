@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import timezone
 import requests
 from huggingface_hub import hf_hub_url, upload_file as hf_upload_file
 from huggingface_hub.hf_api import HfApi, RepoFolder
@@ -88,25 +88,13 @@ class HuggingFaceService(CloudService):
             expand=True,
         )
 
-        remote_empty = False
         files = []
-
         try:
             for info in infos:
-                print(info)
-                break
-        except EntryNotFoundError:
-            remote_empty = True
-
-        if not remote_empty:
-            for info in infos:
-
                 if isinstance(info, RepoFolder):
                     continue
-
                 if info.rfilename.startswith(remote_path):
-                    last_modified_date: datetime = info.last_commit.date
-                    last_modified_utc = last_modified_date.astimezone(timezone.utc)
+                    last_modified_utc = info.last_commit.date.astimezone(timezone.utc)
                     files.append(
                         CloudFile(
                             name=info.rfilename,
@@ -114,6 +102,8 @@ class HuggingFaceService(CloudService):
                             size=info.size,
                         )
                     )
+        except EntryNotFoundError:
+            pass  # nothing has been uploaded there yet
 
         return files
 

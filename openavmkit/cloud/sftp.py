@@ -1,4 +1,5 @@
 import os
+import stat
 import time
 from datetime import datetime, timezone
 
@@ -135,7 +136,7 @@ class SFTPService(CloudService):
                 time.sleep(2)  # Wait before retry
 
     def list_files(self, remote_path: str) -> list[CloudFile]:
-        """List all the files at the given path on the SFTP server
+        """List all the files at the given path on the SFTP server, and in the folders inside it
 
         Parameters
         ----------
@@ -153,7 +154,10 @@ class SFTPService(CloudService):
             print(f"Querying remote folder: {full_remote_path}")
         try:
             for attr in self.sftp.listdir_attr(full_remote_path):
-                file_path = os.path.join(remote_path, attr.filename)
+                file_path = _fix_path_slashes(os.path.join(remote_path, attr.filename))
+                if stat.S_ISDIR(attr.st_mode):
+                    files += self.list_files(file_path)
+                    continue
                 last_modified_utc = datetime.fromtimestamp(
                     attr.st_mtime, tz=timezone.utc
                 )
@@ -273,10 +277,10 @@ class SFTPService(CloudService):
 
             # Verify upload
             try:
-                stat = self.sftp.stat(full_remote_path)
-                if stat.st_size != local_size:
+                attr = self.sftp.stat(full_remote_path)
+                if attr.st_size != local_size:
                     print(
-                        f"Warning: File size mismatch after upload: local={local_size}, remote={stat.st_size}"
+                        f"Warning: File size mismatch after upload: local={local_size}, remote={attr.st_size}"
                     )
                 elif self.verbose:
                     print(f"Upload verified: {full_remote_path}")
@@ -292,16 +296,13 @@ class SFTPService(CloudService):
             return
 
         dirs = remote_directory.split("/")
-        path = ""
+        path = "/" if remote_directory.startswith("/") else ""
 
         for d in dirs:
             if d.strip() == "":
                 continue
 
-            if path != "":
-                path += "/" + d
-            else:
-                path = d
+            path = _fix_path_slashes(os.path.join(path, d))
 
             try:
                 self.sftp.stat(path)
