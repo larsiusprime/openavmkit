@@ -3035,6 +3035,8 @@ def _finish_df_streets(df: gpd.GeoDataFrame, settings: dict) -> gpd.GeoDataFrame
         for stub in [*stubs, "road_angle"]:
             if f"{stub}_{i}" not in df:
                 df[f"{stub}_{i}"] = np.nan
+            # the pivot that made these columns held text too, so it left the numbers as objects
+            df[f"{stub}_{i}"] = pd.to_numeric(df[f"{stub}_{i}"])
         for stub in _STREET_TEXT_STUBS:
             if f"{stub}_{i}" not in df:
                 df[f"{stub}_{i}"] = None
