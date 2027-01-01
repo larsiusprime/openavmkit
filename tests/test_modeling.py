@@ -514,8 +514,11 @@ def test_lcomp_serialization_roundtrip_matches_full_fit():
     np.testing.assert_array_equal(full.predict(Xq), restored.predict(Xq))
 
 
-def _lcomp_cache_ds_factory():
-    """Return a callable producing a fresh DataSplit over one fixed lcomp-cacheable dataset."""
+def _lcomp_cache_ds_factory(price_scale=1.0, age_shift=0.0):
+    """Return a callable producing a fresh DataSplit over one fixed lcomp-cacheable dataset.
+
+    price_scale / age_shift change the sale prices / one feature's values while keeping the same
+    rows and columns (as a re-run with a different time adjustment or a corrected field would)."""
     rng = np.random.default_rng(1)
     nn = 200
     keys = [str(i) for i in range(nn)]
@@ -527,7 +530,8 @@ def _lcomp_cache_ds_factory():
         "neighborhood": rng.integers(0, 8, nn).astype(str),
         "model_group": ["a"] * nn,
     })
-    df["sale_price"] = 50000 + 40 * df["bldg_area_finished_sqft"] + rng.normal(0, 15000, nn)
+    df["sale_price"] = (50000 + 40 * df["bldg_area_finished_sqft"] + rng.normal(0, 15000, nn)) * price_scale
+    df["bldg_age_years"] = df["bldg_age_years"] + age_shift
     df["valid_sale"] = True; df["vacant_sale"] = False; df["is_vacant"] = False
     df["valid_for_ratio_study"] = True
     df["sale_date"] = pd.to_datetime("2025-01-01"); df["sale_age_days"] = 0
@@ -600,6 +604,43 @@ def test_lcomp_cache_is_invalidated_by_a_library_version_change(tmp_path, monkey
     M.run_layeredcomp(fresh_ds(), str(tmp_path), save_params=False, use_saved_params=True)
     assert fits == [1, 1], "a cache from a different library version must force a refit"
 
+
+
+@requires_lcomp_serialization
+def test_lcomp_cache_is_invalidated_when_the_training_data_changes(tmp_path, monkeypatch):
+    # The cache must be keyed on the training data itself, not only its columns and row count. A
+    # re-run whose sale prices changed (say, a different time adjustment) or whose feature values
+    # changed, over the same sales, must refit: the reused fit would value every parcel from the
+    # old prices.
+    import openavmkit.modeling as M
+
+    fits = []
+    real_fit = M.LCompModel.fit
+
+    def counting_fit(self, X, y, *args, **kwargs):
+        fits.append(1)
+        return real_fit(self, X, y, *args, **kwargs)
+
+    monkeypatch.setattr(M.LCompModel, "fit", counting_fit)
+
+    base = _lcomp_cache_ds_factory()
+    r1 = M.run_layeredcomp(base(), str(tmp_path), save_params=True, use_saved_params=False)
+    assert fits == [1]
+
+    cheaper = _lcomp_cache_ds_factory(price_scale=0.8)
+    r2 = M.run_layeredcomp(cheaper(), str(tmp_path), save_params=True, use_saved_params=True)
+    assert fits == [1, 1], "changed sale prices over the same sales must force a refit"
+    # And the refit sees the new prices: every universe value comes down with them.
+    ratio = np.asarray(r2.pred_univ, dtype="float64") / np.asarray(r1.pred_univ, dtype="float64")
+    assert np.median(ratio) < 0.9
+
+    older = _lcomp_cache_ds_factory(price_scale=0.8, age_shift=5.0)
+    M.run_layeredcomp(older(), str(tmp_path), save_params=True, use_saved_params=True)
+    assert fits == [1, 1, 1], "changed feature values over the same sales must force a refit"
+
+    # Unchanged data still reuses the cache.
+    M.run_layeredcomp(older(), str(tmp_path), save_params=False, use_saved_params=True)
+    assert fits == [1, 1, 1], "unchanged training data should reuse the cache"
 
 def test_mra_log_param_off_is_unchanged():
     # log defaults to False -> identical to a plain run_mra (no behavior change for everyone else).

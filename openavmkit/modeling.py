@@ -4242,11 +4242,18 @@ _LCOMP_SPLIT_METRIC = "mae"
 _LCOMP_N_JOBS = 4
 
 
-def _lcomp_fingerprint(X: pd.DataFrame, random_state: int) -> str:
-    """Scope a saved-falloff cache to the feature set + row count + hyperparams that produced it."""
+def _lcomp_fingerprint(X: pd.DataFrame, y, random_state: int) -> str:
+    """Scope a saved-falloff cache to the training data (feature names and values, and the sale prices)
+    and the hyperparams that produced it. Columns and row count alone are not enough: a re-run over the
+    same sales with different prices (a new time adjustment) or a corrected field would reuse a fit
+    that values every parcel from the old data."""
+    data = hashlib.md5()
+    data.update(pd.util.hash_pandas_object(X, index=False).to_numpy().tobytes())
+    data.update(np.ascontiguousarray(np.asarray(y, dtype=np.float64)).tobytes())
     payload = "|".join([
         ",".join(map(str, list(X.columns))),
         str(len(X)),
+        data.hexdigest(),
         str(_LCOMP_TREE_COUNT), str(_LCOMP_SAMPLE_PCT), str(_LCOMP_SPLIT_METRIC),
         str(random_state),
     ])
@@ -4310,7 +4317,7 @@ def run_layeredcomp(
     random_state = 42 if seed is None else seed
     import layeredcompmodel as _lcm
     model_cache_path = f"{outpath}/lcomp_model.json"
-    fingerprint = _lcomp_fingerprint(ds.X_train, random_state)
+    fingerprint = _lcomp_fingerprint(ds.X_train, ds.y_train, random_state)
     # Capability guard: serialization exists from layeredcompmodel 0.3.0 on, and stays safely OFF on
     # older builds that lack it (they just do a full fit). Checked by capability rather than version
     # string because a source install can misreport its version; the API's presence is the fact we
