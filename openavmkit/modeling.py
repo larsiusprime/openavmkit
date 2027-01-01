@@ -613,11 +613,16 @@ class DataSplit:
     price_range : tuple[float, float] or None
         With ``clamp``, the range predictions are kept in, worked out from the training sale
         prices when the data is split (an engine may later replace ``y_train``, e.g. with its log).
+    clamped : dict
+        With ``clamp``, which rows were capped: table ("test", "sales" or "universe") -> what was
+        capped (a variable, or ``_CLAMPED_VALUE`` for the prediction) -> a mask over its rows.
+        ``SingleModelResults`` writes it out as columns.
     """
 
     counter: int = 0
     clamp: bool = False
     price_range: tuple[float, float] | None = None
+    clamped: dict[str, dict[str, np.ndarray]] | None = None
 
     def __init__(
         self,
@@ -808,6 +813,7 @@ class DataSplit:
         ds.days_field = self.days_field
         ds.clamp = self.clamp
         ds.price_range = self.price_range
+        ds.clamped = {t: dict(caps) for t, caps in (self.clamped or {}).items()}
 
         return ds
 
@@ -1285,6 +1291,7 @@ class DataSplit:
         self.X_sales = _sanitize_categoricals(self.X_sales)
         self.X_univ = _sanitize_categoricals(self.X_univ)
 
+        self.clamped = {}  # the tables are new, so nothing in them is capped yet
         if self.clamp:
             self.clamp_to_training_range()
 
@@ -1514,10 +1521,10 @@ class SingleModelResults:
             # clamp: keep every prediction inside the sale prices the model was fit on, with room
             # (see _target_range). Whatever the engine: a linear model past its data, a tree model
             # below zero.
-            y_pred_test = _cap_prediction(y_pred_test, price_range)
-            y_pred_univ = _cap_prediction(y_pred_univ, price_range)
+            y_pred_test = _cap_prediction(y_pred_test, price_range, ds, "test")
+            y_pred_univ = _cap_prediction(y_pred_univ, price_range, ds, "universe")
             if y_pred_sales is not None:
-                y_pred_sales = _cap_prediction(y_pred_sales, price_range)
+                y_pred_sales = _cap_prediction(y_pred_sales, price_range, ds, "sales")
 
         self.is_land_predictions = ds.is_land_predictions()
 
@@ -1532,6 +1539,11 @@ class SingleModelResults:
 
         df_univ[field_prediction] = y_pred_univ
         df_test[field_prediction] = y_pred_test
+
+        if price_range:
+            _add_clamped_columns(df_univ, ds, "universe")
+            _add_clamped_columns(df_test, ds, "test")
+            _add_clamped_columns(df_sales, ds, "sales")
 
         if sale_filter is not None:
             sales_before = len(df_sales)
@@ -2045,10 +2057,59 @@ def _clamp_to_training_range(
     predictions."""
     if not bounds:
         return
-    for name in ("X_test", "X_sales", "X_univ"):
+    for name, table in (("X_test", "test"), ("X_sales", "sales"), ("X_univ", "universe")):
         X = getattr(ds, name, None)
         if X is not None:
-            setattr(ds, name, _clip_to_range(X, bounds))
+            capped = _clip_to_range(X, bounds)
+            _note_clamped_variables(ds, table, X, capped, bounds)
+            setattr(ds, name, capped)
+
+
+# The name a capped prediction goes by in ``DataSplit.clamped``, beside the capped variables' names.
+_CLAMPED_VALUE = "(value)"
+# The columns that say what ``clamp`` did to a parcel, in a model's predictions.
+CLAMPED_FIELDS = ["clamped_variables", "clamped_value"]
+
+
+def _note_clamped(ds: DataSplit, table: str, what: str, mask: np.ndarray) -> None:
+    """Record the rows of a table where a variable, or the prediction, was capped. Adds to what's
+    already recorded: a table can be capped more than once (the second time changes nothing)."""
+    if not mask.any():
+        return
+    if ds.clamped is None:
+        ds.clamped = {}
+    caps = ds.clamped.setdefault(table, {})
+    caps[what] = mask | caps[what] if what in caps else mask
+
+
+def _note_clamped_variables(
+    ds: DataSplit, table: str, before: pd.DataFrame, after: pd.DataFrame, variables, rows: np.ndarray | None = None
+) -> None:
+    """Record which variables were capped, and where. ``rows`` is a mask over the table, when
+    ``before`` and ``after`` are only those rows of it."""
+    for c in variables:
+        if c not in before.columns or not pd.api.types.is_numeric_dtype(before[c]):
+            continue
+        old = before[c].to_numpy(dtype=float, na_value=np.nan)
+        new = after[c].to_numpy(dtype=float, na_value=np.nan)
+        mask = (old != new) & ~np.isnan(old)
+        if rows is not None:
+            whole = np.zeros(len(rows), dtype=bool)
+            whole[rows] = mask
+            mask = whole
+        _note_clamped(ds, table, c, mask)
+
+
+def _add_clamped_columns(df: pd.DataFrame, ds: DataSplit, table: str) -> None:
+    """Add what ``clamp`` did to each row: ``clamped_variables``, the variables that were capped
+    (comma-separated, blank if none), and ``clamped_value``, whether the prediction was."""
+    caps = (ds.clamped or {}).get(table, {})
+    names = np.full(len(df), "", dtype=object)
+    for what, mask in caps.items():
+        if what != _CLAMPED_VALUE:
+            names[mask] = [f"{n}, {what}" if n else what for n in names[mask]]
+    df["clamped_variables"] = names
+    df["clamped_value"] = caps.get(_CLAMPED_VALUE, np.zeros(len(df), dtype=bool))
 
 
 # How far past its sales a clamped model's value may go: from half the lowest sale price it was
@@ -2068,13 +2129,16 @@ def _target_range(y_fit, log: bool) -> tuple[float, float]:
     return (lo / _CLAMP_PRICE_ROOM if lo > 0 else lo), (hi * _CLAMP_PRICE_ROOM if hi > 0 else hi)
 
 
-def _cap_prediction(y, target_range: tuple[float, float] | None):
+def _cap_prediction(y, target_range: tuple[float, float] | None, ds: DataSplit, table: str):
     """Predictions kept inside the range of the sale prices the model was fit on, with room
-    (``clamp``, ``_target_range``): capping each variable can't stop an unusual mix of in-range values adding up to an absurd
-    value when a regression's coefficients are large and offset each other."""
+    (``clamp``, ``_target_range``): capping each variable can't stop an unusual mix of in-range
+    values adding up to an absurd value when a regression's coefficients are large and offset each
+    other. The rows it caps are recorded in ``ds.clamped``."""
     if not target_range:
         return y
-    return np.clip(_as_float64_array(y), target_range[0], target_range[1])
+    y = _as_float64_array(y)
+    _note_clamped(ds, table, _CLAMPED_VALUE, (y < target_range[0]) | (y > target_range[1]))
+    return np.clip(y, target_range[0], target_range[1])
 
 
 def _with_clamp_column(df_contrib: pd.DataFrame, target_range: tuple[float, float] | None) -> pd.DataFrame:
@@ -2130,9 +2194,9 @@ def predict_mra(
     timing.stop("predict_univ")
 
     target_range = getattr(model, "target_range", None)
-    y_pred_test = _cap_prediction(y_pred_test, target_range)
-    y_pred_sales = _cap_prediction(y_pred_sales, target_range)
-    y_pred_univ = _cap_prediction(y_pred_univ, target_range)
+    y_pred_test = _cap_prediction(y_pred_test, target_range, ds, "test")
+    y_pred_sales = _cap_prediction(y_pred_sales, target_range, ds, "sales")
+    y_pred_univ = _cap_prediction(y_pred_univ, target_range, ds, "universe")
 
     # Log model: predictions are in log space — bring them back to price space here so the model's
     # output is always price-space and the rest of the pipeline stays log-agnostic.
@@ -2688,7 +2752,9 @@ def predict_multi_mra(
                 own = local_bounds.get(location_field, {}).get(loc)
                 if own:
                     # clamp: a local regression is only good inside its own location's sales
-                    X_loc = _clip_to_range(X_loc, own)
+                    X_own = X_loc
+                    X_loc = _clip_to_range(X_own, own)
+                    _note_clamped_variables(ds, split_name, X_own, X_loc, own, rows=mask_loc)
                     capped = [c for c in own if c in X_loc.columns]
                     X_split[capped] = X_split[capped].astype(float)
                     X_split.loc[mask_loc, capped] = X_loc[capped]
@@ -2742,9 +2808,9 @@ def predict_multi_mra(
     timing.stop("predict_univ")
 
     target_range = getattr(multi_model, "target_range", None)
-    y_pred_test = _cap_prediction(y_pred_test, target_range)
-    y_pred_sales = _cap_prediction(y_pred_sales, target_range)
-    y_pred_univ = _cap_prediction(y_pred_univ, target_range)
+    y_pred_test = _cap_prediction(y_pred_test, target_range, ds, "test")
+    y_pred_sales = _cap_prediction(y_pred_sales, target_range, ds, "sales")
+    y_pred_univ = _cap_prediction(y_pred_univ, target_range, ds, "universe")
 
     if local_bounds:
         # The tables as each parcel was valued (capped at its location's range), so the written

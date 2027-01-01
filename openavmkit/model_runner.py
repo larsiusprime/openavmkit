@@ -71,6 +71,7 @@ from openavmkit.modeling import (
     run_average,
     run_naive_area,
     run_kernel,
+    CLAMPED_FIELDS,
     run_local_area,
     run_pass_through,
     run_ground_truth,
@@ -1694,7 +1695,11 @@ def run_one_model(
     # capped at the range seen in training before predicting (every engine re-splits its copy of
     # ds, and split() applies the caps), and each prediction is kept between half the lowest and
     # twice the highest training sale price (SingleModelResults applies that).
-    clamp = entry.get("clamp", False)
+    # An entry that doesn't say takes the "default" entry's. Never for the models that report values
+    # instead of working them out: capping the assessor's would misstate the roll it's compared on.
+    clamp = entry.get("clamp", (default_entry or {}).get("clamp", False))
+    if model_engine in _NEVER_CLAMPED:
+        clamp = False
     if clamp:
         ds.clamp = True
         ds.clamp_to_training_range()
@@ -2824,6 +2829,11 @@ def _assemble_model_results(results: SingleModelResults, settings: dict):
         "universe": results.df_universe[fields].copy(),
         "test": results.df_test[["key_sale"] + fields].copy()
     }
+    # What `clamp` capped. Cross-validation's holdout is predicted by the fold models, so it has none.
+    for name, df in (("sales", results.df_sales), ("universe", results.df_universe), ("test", results.df_test)):
+        for field in CLAMPED_FIELDS:
+            if field in df.columns:
+                dfs[name][field] = df[field]
 
     for key in dfs:
         df = dfs[key]
@@ -2949,6 +2959,19 @@ def _write_open_ratio_study(results: SingleModelResults, path: str, settings: di
         df.to_csv(f"{path}/{fname}", index=False)
 
 
+def _print_clamped(results: SingleModelResults) -> None:
+    """Say how many parcels ``clamp`` capped, if the model used it."""
+    df = results.df_universe
+    if not set(CLAMPED_FIELDS) <= set(df.columns):
+        return
+    variables, value = df["clamped_variables"].ne(""), df["clamped_value"].astype(bool)
+    print(
+        f"--> clamp: {int((variables | value).sum())} of {len(df)} parcels capped in {results.model_name} "
+        f"({int(variables.sum())} on a variable, {int(value.sum())} on the value). "
+        f"See {' and '.join(CLAMPED_FIELDS)} in pred_universe."
+    )
+
+
 def _write_model_results(
     results: SingleModelResults,
     outpath: str,
@@ -2967,6 +2990,7 @@ def _write_model_results(
     """
 
     print(f"Write model results to {outpath}")
+    _print_clamped(results)
 
     dfs = _assemble_model_results(results, settings)
     path = _model_artifact_dir(outpath, results.model_name)
@@ -5081,6 +5105,8 @@ def _ensemble_beeswarm(
 # ML engines (the gradient-boosted trees and layered comps) take their variables as given: they find their own way
 # with weak or overlapping ones, so they never get the reduced list.
 _ML_ENGINES = ["xgboost", "lightgbm", "catboost", "lcomp"]
+# They report values instead of working them out, so the `clamp` setting is ignored for them.
+_NEVER_CLAMPED = ["pass_through", "assessor", "ground_truth"]
 # Engines that don't get variable reduction: the ML engines and multi-MRA, and the models that take no variables
 # (the assessor is a pass-through of the roll's values; local_area always uses location and the two areas).
 _NO_VARIABLE_REDUCTION = ["pass_through", "assessor", "ground_truth", "multi_mra", "local_area", *_ML_ENGINES]

@@ -267,3 +267,112 @@ def test_run_one_model_reads_clamp_for_any_engine(tmp_path):
 
     off, on = run("lightgbm", False), run("lightgbm", True)
     assert all(np.isclose(on[k], off[k]) for k in off)
+
+
+def _run_one(entries, name, tmp_path, df_sales=None, df_universe=None, save_results=False, settings=None):
+    from openavmkit.model_runner import run_one_model
+
+    base = _split()
+    return run_one_model(
+        base.df_sales.copy() if df_sales is None else df_sales,
+        base.df_universe.copy() if df_universe is None else df_universe,
+        False, "a", name, entries, settings or {}, "sale_price", "sale_price", None, ["neighborhood"],
+        str(tmp_path), False, False, save_results,
+        test_keys=list(base.test_keys), train_keys=list(base.train_keys))
+
+
+_IND_VARS = ["bldg_area_finished_sqft", "land_area_sqft", "location_A"]
+
+
+def test_clamp_in_the_default_entry_reaches_models_that_do_not_set_it(tmp_path):
+    ceiling = 2 * _split().y_train.max() * (1 + 1e-9)
+    default = {"ind_vars": _IND_VARS, "clamp": True}
+    inherits = _by_key(_run_one({"default": default, "mra": {"log": True}}, "mra", tmp_path))
+    assert inherits["big"] <= ceiling
+    # an entry's own setting wins
+    opts_out = _by_key(_run_one({"default": default, "mra": {"log": True, "clamp": False}}, "mra", tmp_path))
+    assert opts_out["big"] > 1e15
+
+
+def test_reported_values_are_never_clamped(tmp_path):
+    """The assessor's values are compared with the models', so they have to stay the roll's: capping them
+    made a $9,000,000 parcel $145,000."""
+    base = _split()
+    sales, univ = base.df_sales.copy(), base.df_universe.copy()
+    sales["assr_market_value"] = sales["sale_price"]
+    univ["assr_market_value"] = 9_000_000.0
+    on = {"clamp": True}
+    for name, entries in {
+        "assessor": {"default": {"ind_vars": _IND_VARS, **on}},
+        "roll": {"default": {"ind_vars": _IND_VARS},
+                 "roll": {"model": "pass_through", "field": "assr_market_value", **on}},
+    }.items():
+        r = _run_one(entries, name, tmp_path, sales.copy(), univ.copy())
+        assert np.allclose(np.asarray(r.pred_univ, dtype=float), 9_000_000.0)
+        assert "clamped_value" not in r.df_universe
+
+
+def _clamped(res):
+    return res.df_universe.set_index("key")[["clamped_variables", "clamped_value"]]
+
+
+def test_capped_parcels_are_marked(tmp_path):
+    entries = {"default": {"ind_vars": _IND_VARS}}
+    for engine in ("mra", "multi_mra", "lightgbm"):
+        entries[engine] = {"clamp": True, "n_trials": 2, "locations": ["neighborhood"], "optimize_vars": False}
+        marks = _clamped(_run_one(entries, engine, tmp_path))
+        assert marks.loc["big", "clamped_variables"] == "bldg_area_finished_sqft", engine
+        assert marks.loc["edge", "clamped_variables"] == "" and not marks.loc["edge", "clamped_value"], engine
+        assert marks["clamped_variables"].ne("").sum() == 1, engine
+
+    entries["mra"] = {}
+    assert "clamped_variables" not in _run_one(entries, "mra", tmp_path).df_universe
+
+
+def test_a_capped_value_is_marked():
+    """Both ways: capped by the results (any engine), and by MRA itself before that."""
+    from openavmkit.modeling import _cap_prediction
+
+    ds = _split()
+    ds.clamp = True
+    ds.split()
+    n = len(ds.df_universe)
+    pred = np.full(n, float(ds.y_train.median()))
+    pred[-1], pred[0] = 1e18, -5.0
+    res = SingleModelResults(
+        ds, "prediction", "he_id", "fake", "fake", None,
+        np.full(len(ds.df_test), 1e5), np.full(len(ds.df_sales), 1e5), pred)
+    marks = res.df_universe["clamped_value"].to_numpy()
+    assert marks[-1] and marks[0] and marks.sum() == 2
+
+    ds.split()
+    assert ds.clamped.get("universe", {}).keys() == {"bldg_area_finished_sqft"}  # a new split starts afresh
+    _cap_prediction(np.array([1.0] * (n - 1) + [99.0]), (0.5, 2.0), ds, "universe")
+    _cap_prediction(np.ones(n), (0.5, 2.0), ds, "universe")
+    assert ds.clamped["universe"]["(value)"].tolist() == [False] * (n - 1) + [True]
+
+
+def test_multi_mra_marks_a_parcel_capped_at_its_location(tmp_path):
+    """Inside the range of all the sales, outside its own location's."""
+    ds = _split()
+    for df in (ds.df_sales, ds.df_universe):
+        big = df["neighborhood"].eq("n2")
+        df.loc[big, "bldg_area_finished_sqft"] = df.loc[big, "bldg_area_finished_sqft"] + 5000.0
+    ds.df_universe.loc[ds.df_universe["key"].eq("edge"), "bldg_area_finished_sqft"] = 7000.0
+    ds.split()
+    res = run_multi_mra(ds, str(tmp_path), ["neighborhood"], optimize_vars=False, clamp=True, min_sample_size=5)
+    assert _clamped(res).loc["edge", "clamped_variables"] == "bldg_area_finished_sqft"
+
+
+def test_written_predictions_say_what_was_capped(tmp_path, capsys):
+    from openavmkit.model_runner import _assemble_model_results, _print_clamped
+
+    r = _run_one({"default": {"ind_vars": _IND_VARS}, "mra": {"clamp": True}}, "mra", tmp_path)
+    for df in (r.df_sales, r.df_test):
+        df["sale_price_time_adj"] = df["sale_price"]
+    r.df_universe["sale_price_time_adj"] = np.nan
+    dfs = _assemble_model_results(r, {})
+    for name in ("universe", "sales", "test"):
+        assert {"clamped_variables", "clamped_value"} <= set(dfs[name].columns)
+    _print_clamped(r)
+    assert "1 of 22 parcels capped in mra (1 on a variable" in capsys.readouterr().out
