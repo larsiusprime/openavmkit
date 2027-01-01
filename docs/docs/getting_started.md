@@ -240,7 +240,21 @@ The next cell, `cloud_sync`, is for cloud storage of your own. Without a `cloud.
 
 Now you have everything you need to run the basic notebooks on the test data! From here you should be able to just run the notebooks themselves.
 
-You can change anything in `in/`, such as `settings.json`, and run the cell again: it never replaces a file you changed. To get an original back, delete your copy and run the cell.
+#### Changing an example
+
+You can change anything in `in/`, such as `settings.json`. Each time the `get_example` cell runs:
+
+| Your file | What happens |
+| --------- | ------------ |
+| Missing | It's downloaded |
+| Unchanged since it was downloaded | It's updated, if your version of OpenAVMKit has a newer one |
+| Edited, or there before you first ran `get_example` | It's kept, and the cell names it |
+| One you added | Nothing |
+
+- To get an original back, delete your copy and run the cell.
+- Settings you edited are not merged with a newer version's. To see what changed, compare yours with [the example's](https://github.com/larsiusprime/openavmkit/tree/master/openavmkit/resources/examples).
+- For a longer project, copy the folder to a new name, such as `us-nc-guilford_mine`, and set `locality` to that. It's no longer an example, so `get_example` isn't run on it.
+- If you set the example up with an earlier version of OpenAVMKit, delete its `cloud.json`, and rename the folder to start afresh with the current data.
 
 You can switch between localities by editing the name of the locality variable at the top of each notebook. If you do this, be sure to reset and clear the notebook after changing the locality.
 

@@ -4,7 +4,8 @@
     python tools/build_example.py publish us-va-petersburgcity 2027-01 --out FOLDER
 
 `build` copies the files that RECIPES names, leaves out the columns listed there, checks that no owner's name is left in
-any other column, and writes the manifest into the package. Commit that. `publish` uploads the files with the key in
+any other column, and writes the manifest into the package. Commit that. FOLDER must have the original files, with the owner
+columns still in. AGENTS.md has every step, under "Example localities". `publish` uploads the files with the key in
 OPENAVMKIT_EXAMPLES_SAS. It never replaces a published file: changed data needs a new version, named by year and month.
 """
 
@@ -117,6 +118,9 @@ def _names_left(source: Path, out: Path, files: list[str], owners: dict) -> dict
     names = set()
     for file, columns in owners.items():
         table = _read(source / file)
+        if gone := [c for c in columns if c not in table.column_names]:
+            sys.exit(f"{source / file} has no {', '.join(gone)}. Build from the original files, with the owner columns still in: "
+                     "without them there is no way to check that no names are left")
         for c in columns:
             names |= {str(v).strip().upper() for v in table[c].unique().to_pylist() if v}
     # people's names and street addresses have several words; a single word could be anything
