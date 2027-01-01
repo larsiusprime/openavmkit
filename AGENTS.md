@@ -231,7 +231,7 @@ If its column names can't be known ahead of time (they depend on the user's ids 
 
 **Also:**
 
-- **Raising `_STREETS_VERSION`:** the examples' street files are then out of date, and `tests/test_examples.py` fails until new ones are published.
+- **Raising `_STREETS_VERSION`:** the examples' street files are then out of date, and `tests/test_examples.py` fails until new ones are published. To make them, for each example: run `01-assemble.ipynb` through the `get_example` and `cloud_sync` cells, delete `in/osm/streets.parquet` and `in/osm/streets.signature.json`, and run the rest (it downloads the streets from OpenStreetMap). Copy the two new files from `in/osm/` to the originals, and follow the steps for changing data.
 - **Owner details are left out.** `RECIPES` in the build tool lists the columns to drop, and `build` prints any other column that holds owners' names or mailing addresses. Read that list: names also turn up in legal descriptions and under column names that a shapefile cut short.
 - **Keep a version** for as long as a release we support uses it.
 
