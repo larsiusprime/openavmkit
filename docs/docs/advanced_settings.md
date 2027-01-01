@@ -309,6 +309,10 @@ and GIS files are read through GDAL, which reads a shapefile's `.cpg`.
 
 ## 3. Time adjustment
 
+Sale prices are brought to the **valuation date** (`modeling.metadata.valuation_date`): earlier sales forward, later ones back, and a sale on that day keeps its price. A valuation date outside a group's schedule takes its nearest day's level; no trend is carried past the data. With no valuation date set, prices are brought to the schedule's last day. This holds whether the schedule is worked out from the group's sales, read from a file or borrowed.
+
+If you change the valuation date, or upgrade from a version that brought prices to each group's last sale (0.8.0 or earlier), re-run from `02-clean.ipynb` with its checkpoints cleared. Otherwise the old adjusted prices are loaded from the checkpoint.
+
 ### `data.process.time_adjustment.from_file.<model_group>`
 
 Replace OpenAVMKit's built-in time-adjustment engine with a precomputed CSV for a specific model group.
@@ -316,8 +320,8 @@ Replace OpenAVMKit's built-in time-adjustment engine with a precomputed CSV for 
 - **Default** — not set; built-in engine runs
 - **Effect** — when set, OpenAVMKit reads the CSV at the configured path and uses it instead of working the group's adjustment out from its sales. A file that can't be used is said why (a warning) and the group's own sales are used instead.
 - **The file** — either of:
-  - **a price index**: `period` and `index`. A period is a day (`2023-04-15`), a month (`2023-04`), a quarter (`2023-Q2` or `2023Q2`) or a year (`2023`), one row each; the index is the price level then, at any base (100, 1.0…), positive. Between periods it's interpolated day by day; prices are brought to the last period.
-  - **a schedule as OpenAVMKit writes one** (`out/time_adjustment/<group>/time_adjustment_schedule.csv`): `period`, `start_indexed`, `end_indexed`, `correction_factor`.
+  - **a price index**: `period` and `index`. A period is a day (`2023-04-15`), a month (`2023-04`), a quarter (`2023-Q2` or `2023Q2`) or a year (`2023`), one row each; the index is the price level then, at any base (100, 1.0…), positive. Between periods it's interpolated day by day.
+  - **a schedule as OpenAVMKit writes one** (`out/time_adjustment/<group>/time_adjustment_schedule.csv`): `period`, `start_indexed`, `end_indexed`, `correction_factor`. Only `period` and `start_indexed` (the index) are read; the other two are worked out again for the valuation date.
 
   Sales before the first period get the first period's correction, after the last the last period's: no trend is carried past what the file says.
 - **Checking a file** — `read_schedule(path)` returns the daily schedule, or every problem found in words (a missing column, periods that aren't dates, levels that aren't positive numbers, a period twice, fewer than two periods).

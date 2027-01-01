@@ -261,7 +261,7 @@ The `calc` block lets you derive new columns at load time. `["*", "TOTAL_ACRES",
 }
 ```
 
-`valuation_date` is the date predictions are anchored to — typically January 1 of the assessment year. Used by time adjustment.
+`valuation_date` is the date predictions are anchored to — typically January 1 of the assessment year. Time adjustment brings every sale price to this date, including sales after it.
 
 #### modeling.model_groups
 

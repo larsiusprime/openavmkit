@@ -248,7 +248,8 @@ def read_schedule(path: str) -> tuple[pd.DataFrame | None, list[str]]:
     -------
     tuple[pd.DataFrame | None, list[str]]
         The daily schedule (``period``, ``start_indexed``, ``end_indexed``, ``correction_factor``,
-        prices brought to the last period), or None; and every problem found, in words.
+        based at the last period; ``apply_time_adjustment`` rebases it at the valuation date), or None;
+        and every problem found, in words.
     """
     try:
         # As written: problems are quoted as the file has them ("n/a", not NaN).
@@ -415,7 +416,7 @@ def apply_time_adjustment_per_model_group(
     os.makedirs(f"out/time_adjustment/{model_group}", exist_ok=True)
     df_time.to_csv(f"out/time_adjustment/{model_group}/time_adjustment_schedule.csv", index=False)
 
-    # now we have a multiplier that we can straightforwardly multiply sales by, that will bring all sales FORWARDS in time
+    # now we have a multiplier that we can straightforwardly multiply sales by, that will bring all sales to the valuation date
     # we merge the time adjustment back into the sales data
     df_time = df_time[["period","correction_factor"]].copy().rename(
         columns={"period": "sale_date"}
