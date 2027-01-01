@@ -195,7 +195,7 @@ These fields can appear on any model entry under `modeling.models.<stage>.<name>
 | `intercept` | bool | true | (MRA, multi-MRA) include constant term. |
 | `optimize_vars` | bool | false | (multi-MRA) run per-location variable optimization. |
 | `log` | bool | false | (MRA, multi-MRA) fit on log(price), predictions back in price space. See [advanced_settings.md](advanced_settings.md#log-train-a-linear-model-on-logprice-per-model). |
-| `clamp` | bool | false | (any engine that works values out; ignored for `assessor`, `pass_through` and `ground_truth`) keep the model inside its data: cap each variable at the range seen in training, and each value between half the lowest and twice the highest training sale price. See [advanced_settings.md](advanced_settings.md#clamp-dont-extrapolate-past-the-training-data-per-model). |
+| `clamp` | bool | true for `mra` and `multi_mra` with `log`, otherwise false | (any engine that works values out; ignored for `assessor`, `pass_through` and `ground_truth`) keep the model inside its data: cap each variable at the range seen in training, and each value between half the lowest and twice the highest training sale price. See [advanced_settings.md](advanced_settings.md#clamp-dont-extrapolate-past-the-training-data-per-model). |
 | `field` | string | — | (`pass_through` engine only) the column to use as the prediction. |
 
 Engine-specific quirks are documented in [§ 3](#3-engine-reference) below.

@@ -619,7 +619,8 @@ class MultiMRAModel:
         local_bounds : dict or None
             When set (``clamp``), the same ranges for each location's own regression:
             location field -> location value -> variable -> (lowest, highest). A parcel valued
-            by a location's regression is capped at that location's range.
+            by a location's regression is capped at them. They're that location's own ranges, with
+            some room (``_CLAMP_LOCAL_ROOM``).
         target_range : tuple[float, float] or None
             When set (``clamp``), the lowest and highest target it was fit on (log price for
             a log model). ``predict_multi_mra`` keeps its predictions inside it.

@@ -1691,13 +1691,15 @@ def run_one_model(
     # the linear models from extrapolating negative values; the model exponentiates its own
     # predictions back to price space, so this stays contained to the model (no dep_var changes).
     log = entry.get("log", False)
-    # Per-model opt-in, any engine: keep the model inside the data it was fit on. Each variable is
+    # Any engine: keep the model inside the data it was fit on. On by default for a linear model fit on
+    # log(price), which grows exponentially past its sales; off for the rest (tests/test_clamp_scenarios.py
+    # has what it does for each). Each variable is
     # capped at the range seen in training before predicting (every engine re-splits its copy of
     # ds, and split() applies the caps), and each prediction is kept between half the lowest and
     # twice the highest training sale price (SingleModelResults applies that).
     # An entry that doesn't say takes the "default" entry's. Never for the models that report values
     # instead of working them out: capping the assessor's would misstate the roll it's compared on.
-    clamp = entry.get("clamp", (default_entry or {}).get("clamp", False))
+    clamp = entry.get("clamp", (default_entry or {}).get("clamp", bool(log) and model_engine in _LOG_ENGINES))
     if model_engine in _NEVER_CLAMPED:
         clamp = False
     if clamp:
@@ -5105,6 +5107,7 @@ def _ensemble_beeswarm(
 # ML engines (the gradient-boosted trees and layered comps) take their variables as given: they find their own way
 # with weak or overlapping ones, so they never get the reduced list.
 _ML_ENGINES = ["xgboost", "lightgbm", "catboost", "lcomp"]
+_LOG_ENGINES = ["mra", "multi_mra"]  # the engines that read `log`
 # They report values instead of working them out, so the `clamp` setting is ignored for them.
 _NEVER_CLAMPED = ["pass_through", "assessor", "ground_truth"]
 # Engines that don't get variable reduction: the ML engines and multi-MRA, and the models that take no variables

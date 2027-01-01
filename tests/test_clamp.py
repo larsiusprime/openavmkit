@@ -79,8 +79,9 @@ def test_multi_mra_caps_too(tmp_path):
         assert np.isclose(on[k], off[k])
 
 
-def test_multi_mra_caps_each_location_at_its_own_sales(tmp_path):
-    """A location's regression is only good inside that location's sales: a parcel inside the range of all
+def test_multi_mra_caps_each_location_near_its_own_sales(tmp_path):
+    """A location's regression is only good in and around that location's sales (it gets room for one more
+    width of their range at each end): a parcel inside the range of all
     the sales but far outside its own location's (a condo's allocated land area, say) was valued by a
     steep local line, at about $10^31 on a county's data."""
     n = 40
@@ -107,12 +108,13 @@ def test_multi_mra_caps_each_location_at_its_own_sales(tmp_path):
     ind_vars = ["bldg_area_finished_sqft", "land_area_sqft"]
     universe = df[["key", "is_vacant", "neighborhood"] + ind_vars].copy()
     extra = pd.DataFrame({
-        "key": ["out", "edge"],
-        "is_vacant": [False, False],
-        "neighborhood": ["n1", "n1"],
-        # "out" is inside every sale's range (3,000) but twice n1's largest (1,500)
-        "bldg_area_finished_sqft": [3000.0, 1500.0],
-        "land_area_sqft": [20000.0, 20000.0],
+        "key": ["out", "edge", "near"],
+        "is_vacant": [False, False, False],
+        "neighborhood": ["n1", "n1", "n1"],
+        # n1's sales run from 1,000 to 1,500, so its line is used up to 2,000. "out" is past that, though
+        # inside the range of all the sales (3,000)
+        "bldg_area_finished_sqft": [3000.0, 2000.0, 1900.0],
+        "land_area_sqft": [20000.0, 20000.0, 20000.0],
     })
     universe = pd.concat([universe, extra], ignore_index=True)
     test_keys = [str(i) for i in range(0, n, 7)]
@@ -125,8 +127,9 @@ def test_multi_mra_caps_each_location_at_its_own_sales(tmp_path):
                                      intercept=True, log=True, clamp=clamp))
 
     off, on = run(False), run(True)
-    assert on["out"] == on["edge"]  # capped at n1's own largest sale
-    assert off["out"] > 2 * on["out"]
+    assert np.isclose(on["out"], on["edge"])
+    assert off["out"] > 1.5 * on["out"]
+    assert np.isclose(on["near"], off["near"])  # past n1's sales, but not by much
     for k in keys:
         assert np.isclose(on[k], off[k])
 

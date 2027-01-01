@@ -2036,6 +2036,18 @@ def _training_range(X: pd.DataFrame) -> dict[str, tuple[float, float]]:
     return out
 
 
+# How far past its own sales a location's regression may go, in widths of the range they span (never past the
+# range of all the sales). At 0, an ordinary house where only small ones sold was valued as the largest of those,
+# about 30% low. Without a limit, a slope fitted to a narrow range ran away (a condo's share of the land, where
+# every unit sold has about the same). See tests/test_clamp_scenarios.py.
+_CLAMP_LOCAL_ROOM = 1.0
+
+
+def _with_local_room(bounds: dict[str, tuple[float, float]]) -> dict[str, tuple[float, float]]:
+    """A location's ranges, each widened at both ends by ``_CLAMP_LOCAL_ROOM`` times its width."""
+    return {c: (lo - _CLAMP_LOCAL_ROOM * (hi - lo), hi + _CLAMP_LOCAL_ROOM * (hi - lo)) for c, (lo, hi) in bounds.items()}
+
+
 def _clip_to_range(X: pd.DataFrame, bounds: dict[str, tuple[float, float]]) -> pd.DataFrame:
     """X with each column that has a range capped at it (a copy)."""
     cols = [c for c in bounds if c in X.columns and pd.api.types.is_numeric_dtype(X[c])]
@@ -2607,7 +2619,7 @@ def _run_multi_mra(
             # Store in field_map
             field_map[str(loc)] = beta
             if clamp:
-                local_bounds.setdefault(location_field, {})[str(loc)] = _training_range(X_loc)
+                local_bounds.setdefault(location_field, {})[str(loc)] = _with_local_room(_training_range(X_loc))
 
         coef_map[location_field] = field_map
 
@@ -2751,7 +2763,7 @@ def predict_multi_mra(
                 X_loc = X_split.loc[mask_loc, feature_names]
                 own = local_bounds.get(location_field, {}).get(loc)
                 if own:
-                    # clamp: a local regression is only good inside its own location's sales
+                    # clamp: a local regression is only good in and around its own location's sales
                     X_own = X_loc
                     X_loc = _clip_to_range(X_own, own)
                     _note_clamped_variables(ds, split_name, X_own, X_loc, own, rows=mask_loc)
@@ -2813,7 +2825,7 @@ def predict_multi_mra(
     y_pred_univ = _cap_prediction(y_pred_univ, target_range, ds, "universe")
 
     if local_bounds:
-        # The tables as each parcel was valued (capped at its location's range), so the written
+        # The tables as each parcel was valued (capped near its location's range), so the written
         # contributions add up to the predictions.
         ds.X_test = X_test[ds.X_test.columns]
         ds.X_sales = X_sales[ds.X_sales.columns]

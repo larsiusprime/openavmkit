@@ -1534,36 +1534,60 @@ None of this affects the model's predictions, the benchmark metrics, the ratio s
 
 ### `clamp` — don't extrapolate past the training data (per-model)
 
-A model values a parcel unlike any sale (a building 20 times bigger than any that sold, a land area entered in the wrong unit) from whatever it learned, with no evidence behind the result. Linear models are the worst case: they extend the fitted line, and with `"log": true` that grows **exponentially**, giving values around $10^15 to $10^18 on real county data, which a median ensemble passes on whenever two of its three members are linear models that both blew up. Tree models can't go past their sales, but they can still predict below zero. Setting `"clamp": true` on a model's entry keeps that model inside the data it was fit on, whatever its engine:
+A model values a parcel unlike any sale (a building 20 times bigger than any that sold, a land area entered in the wrong unit) from whatever it learned, with no evidence behind the result. Linear models are the worst case: they extend the fitted line, and with `"log": true` that grows **exponentially**, giving values around $10^15 to $10^18 on real county data, which a median ensemble passes on whenever two of its three members are linear models that both blew up. Tree models can't go past their sales, but they can still predict below zero. `clamp` keeps a model inside the data it was fit on, whatever its engine. It's **on by default for `mra` and `multi_mra` with `"log": true`**, and off for everything else; set `"clamp": true` or `false` on a model's entry to choose. It does three things:
 
 - **Variables** — before predicting, each numeric variable is capped at the lowest and highest value it had in that model's training data, so such a parcel is valued as the most extreme sale like it. 0/1 variables are left alone.
 - **Values** — each prediction is kept between half the lowest and twice the highest sale price the model was fit on. Capping variables one at a time isn't enough on its own: in a regression with many variables and few sales the coefficients can be large and offset each other, and an unusual mix of values that are each inside the range still adds up to an absurd value (a commercial parcel at $6 × 10^31 on county data).
-- **Multi-MRA** — also caps a parcel valued by a location's own regression at that location's sales. A local line can be steep, and a parcel inside the range of all the sales but far outside its location's (a condo's allocated land area) came out around $10^31. The ranges are kept on the fitted `MultiMRAModel` (`local_bounds`).
+- **Multi-MRA** — also caps a parcel valued by a location's own regression near that location's sales: no further past either end of their range than the range is wide (sales from 1,000 to 1,500 sq ft: up to 2,000). The room is so that an ordinary house in an area where only small ones sold isn't valued as a small one. A local line can be steep, and a parcel inside the range of all the sales but far outside its location's (a condo's allocated land area) came out around $10^31. The ranges are kept on the fitted `MultiMRAModel` (`local_bounds`).
 
 Details:
 
 - **Source** — read by `run_one_model` in [openavmkit/model_runner.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/model_runner.py), which sets `DataSplit.clamp`; `DataSplit.split` caps the variables (every engine re-splits its data) and records `DataSplit.price_range`, and `SingleModelResults` caps the values. `run_mra` and `run_multi_mra` also take `clamp=` directly.
 - **Inheritance** — set it in the `default` entry to turn it on for every model in the block; an entry's own `clamp` (including `false`) wins.
 - **Never clamped** — `assessor`, `pass_through` and `ground_truth` report values instead of working them out, so `clamp` is ignored for them, wherever it's set.
-- **Scope** — off by default, so existing settings value exactly as before. Parcels inside the training range get the same value either way, and what the model is fit on doesn't change. It applies to the model's own values only: land values and ensembles built from them afterwards aren't capped again at the sale prices.
+- **Scope** — parcels inside the training range get the same value either way, and what the model is fit on doesn't change. It applies to the model's own values only: land values and ensembles built from them afterwards aren't capped again at the sale prices.
 - **Engines** — every engine predicts from the variable tables, so the variable caps reach all of them. Anything an engine reads straight from the data tables instead isn't capped (`gwr`, `kernel`, `local_area` and `naive_area` read some), but the value cap still holds.
 - **Contributions** — for MRA and Multi-MRA, where the value cap applied, the contributions file has a `clamp` column holding what it took off (in log space for a log model), so `contribution_sum` still adds up to the prediction and the capped parcels are easy to find (`clamp` ≠ 0). The range is kept on the fitted model (`target_range`). Other engines' explanations (SHAP) are of the uncapped prediction.
 - **Finding the capped parcels** — `pred_universe` and `pred_sales` get two columns: `clamped_variables` (the variables that were capped, comma-separated; blank if none) and `clamped_value` (true where the prediction itself was). The run also prints how many parcels were capped. `pred_test` has them too, except under cross-validation, where several fold models predict the holdout.
-- **What it doesn't do** — a capped value is a floor or ceiling, not an estimate, and it can be far too low: a big campus is valued like the largest building that sold. Look at the capped parcels and value them another way if they matter. A variable that is only ever 0 or 1 in the sales isn't capped even if it's really a count, so a parcel with 12 fireplaces where no sale had more than one is valued on all 12, up to the value cap. A real parcel worth more than twice any sale is held at that ceiling.
+- **What it doesn't do** — a capped value isn't an estimate, and it can be far too low (a big campus is valued like the largest building that sold) or too high (a vacant lot valued by a model fit on houses is given the smallest house that sold). Look at the capped parcels and value them another way if they matter. A variable that is only ever 0 or 1 in the sales isn't capped even if it's really a count, so a parcel with 12 fireplaces where no sale had more than one is valued on all 12, up to the value cap. A real parcel worth more than twice any sale is held at that ceiling.
 
 ```json
 {
   "modeling": {
     "models": {
       "main": {
-        "mra":       { "log": true, "clamp": true },
-        "multi_mra": { "log": true, "clamp": true },
+        "mra":       { "log": true },
+        "multi_mra": { "log": true, "clamp": false },
         "lightgbm":  { "clamp": true }
       }
     }
   }
 }
 ```
+
+Here `mra` is clamped by default, `multi_mra` isn't, and `lightgbm` is because it says so.
+
+**When to use it.** These are typical values as a share of the true value, from a made-up county where the true values are known (1.00 is right; medians over 12 runs of 450 sales). `tests/test_clamp_scenarios.py` checks the same patterns on a smaller version.
+
+| Parcel | `mra`, log: off | on | `mra`, not log: off | on | `lightgbm`, either way |
+|---|---|---|---|---|---|
+| Ordinary | 0.99 | 0.99 | 1.03 | 1.02 | 1.01 |
+| Wrong record: land area × 100 | 7,000 | 1.27 | 11.4 | 1.29 | 1.12 |
+| Wrong record: building area × 10 | 300 | 2.66 | 8.35 | 2.30 | 1.62 |
+| Wrong record: year built 0 | 0.00 | 0.80 | −9.16 | 0.70 | 0.81 |
+| Real house, 1.3 × the biggest sold | 1.65 | 1.02 | 1.10 | 0.87 | 0.61 |
+| Real house, 2.5 × the biggest sold | 7.79 | 0.66 | 0.96 | 0.45 | 0.29 |
+| Real campus, 20 × the biggest sold | 10^13 | 0.09 | 1.23 | 0.07 | 0.05 |
+| Real estate, 20 × the most land sold | 200 | 0.55 | 3.56 | 0.58 | 0.48 |
+| Vacant lot, in a model fit on houses | 3.01 | 3.92 | 2.23 | 3.78 | 3.85 |
+
+- **Log models: leave it on.** Past the sales they're far too high without it, for real parcels as well as wrong records.
+- **Linear models that aren't log: it depends on your data.** It rescues wrong records, but a straight line is often a fair guide to a big property, and clamping cuts those to about half. Turn it on if you can't clean the records first, or if you see negative values.
+- **Tree models: it makes almost no difference.** They already stop at their sales, so they undervalue big properties with or without it. It still stops values below half the lowest sale price.
+- **It doesn't replace cleaning sales.** One wrong $50M sale raises the ceiling to $100M, and misleads the model whatever `clamp` is.
+- **Ratio studies won't show a problem.** They only see parcels that sold, and those are mostly inside the range. Check `clamped_variables` and `clamped_value` instead.
+
+**Showing it in an app.** Show how many parcels were capped in each model, and list them with the variables that were capped, the biggest first, so someone can tell a wrong record (fix it and run again) from a real outlier (value it another way). Say that a capped value is a limit, not an estimate.
 
 ### Train / test split rules
 
