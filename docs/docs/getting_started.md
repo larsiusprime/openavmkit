@@ -364,7 +364,7 @@ The synchronization function is very simple:
 
 With `read_only` access nothing is uploaded, and files you changed are kept.
 
-What each file was at the last sync is recorded in `.cloud-sync.json`, beside `in/`. A file that isn't in it yet, as in a folder synced by OpenAVMKit 0.8 or earlier, goes by whichever copy is newer. If that's the cloud's and it differs, yours is first saved in `cloud_sync_backups/`.
+What each file was at the last sync is recorded in `.cloud-sync.json`, beside `in/`. A file that isn't in it yet, as in a folder synced by OpenAVMKit 0.8 or earlier, goes by whichever copy is newer. If that's the cloud's and it differs, yours is first saved in `cloud_sync_backups/`. Each cloud you sync a folder with has its own record, so moving to a new one starts the same way.
 
 A download that is cut off leaves your file as it was. Sync again to get the new one.
 

@@ -65,6 +65,9 @@ class HuggingFaceService(CloudService):
         self.token = credentials.token
         self.api = HfApi()
 
+    def place(self) -> str:
+        return f"huggingface:{self.repo_id}@{self.revision}"
+
     def list_files(self, remote_path: str) -> list[CloudFile]:
         """List all the files at the given path on HuggingFace
 

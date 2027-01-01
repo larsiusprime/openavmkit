@@ -12,14 +12,18 @@ SETTINGS = "us/nc/place/settings.json"
 
 
 class FakeCloud(CloudService):
-    def __init__(self, access="read_write"):
+    def __init__(self, access="read_write", name="ours"):
         super().__init__("azure", None, access)
+        self.name = name
         self.files = {}  # name: (content, when)
         self.cut_off = None  # None, "error" or "short"
         self.uploads = []
 
     def put(self, name, content, days):
         self.files[name] = (content, NOW + timedelta(days=days))
+
+    def place(self):
+        return self.name
 
     def list_files(self, remote_path):
         return [CloudFile(n, when, len(c)) for n, (c, when) in self.files.items() if n.startswith(remote_path)]
@@ -111,6 +115,64 @@ def test_without_a_record_the_newer_wins_and_mine_is_backed_up(local):
     assert [(p.name, p.read_bytes()) for p in backups] == [("settings.json", b"mine")]
     cloud.sync()
     assert cloud.uploads == []  # the record and the backup are not synced
+
+
+def backups(local):
+    return [p.read_bytes() for p in (local.parents[1] / SYNC_BACKUPS).rglob("*") if p.is_file()]
+
+
+def test_files_taken_to_be_the_same_are_protected_from_then_on(local):
+    """A file uploaded soon after it was edited has the same size and nearly the same date on both sides."""
+    cloud = FakeCloud()
+    write(local, b"original", days=-3)
+    cloud.put(SETTINGS, b"original", days=-2.9)
+    cloud.sync()
+    cloud.put(SETTINGS, b"theirs", days=-1)
+    write(local, b"my edits, newer", days=0)
+    cloud.sync()
+    assert cloud.files[SETTINGS][0] == b"theirs" and local.read_bytes() == b"my edits, newer"
+
+
+def test_a_file_wrongly_taken_to_be_the_same_is_backed_up(local):
+    cloud = FakeCloud()
+    write(local, b"trials 10", days=-3)
+    cloud.put(SETTINGS, b"trials 50", days=-2.9)
+    cloud.sync()
+    cloud.put(SETTINGS, b"theirs", days=-1)
+    cloud.sync()
+    assert local.read_bytes() == b"theirs" and backups(local) == [b"trials 10"]
+
+
+def test_each_cloud_has_its_own_record(local):
+    """An older copy on another cloud isn't a change to the one this folder was synced with."""
+    ours, other = FakeCloud(), FakeCloud(access="read_only", name="other")
+    write(local, b"latest work", days=-1)
+    ours.sync()
+    other.put(SETTINGS, b"old", days=-300)
+    other.sync()
+    assert local.read_bytes() == b"latest work"
+    other.put(SETTINGS, b"newer", days=1)
+    other.sync()
+    assert local.read_bytes() == b"newer" and backups(local) == [b"latest work"]
+
+    ours.sync()  # its record was kept: only this side changed
+    assert ours.files[SETTINGS][0] == b"newer"
+
+
+def test_places_are_told_apart_and_hold_no_secrets():
+    pytest.importorskip("azure.storage.blob")
+    pytest.importorskip("huggingface_hub")
+    from openavmkit.cloud.azure import AzureAnonymousService, AzureCredentials, AzureService
+    from openavmkit.cloud.huggingface import HuggingFaceCredentials, HuggingFaceService
+
+    key = "c2VjcmV0"
+    login = AzureCredentials(f"DefaultEndpointsProtocol=https;AccountName=acme;AccountKey={key};EndpointSuffix=core.windows.net")
+    private = AzureService(login, "data", "read_write").place()
+    url = "https://acme.blob.core.windows.net/data"
+    assert AzureAnonymousService(f"{url}?sig={key}", "read_only").place() == private  # the same container
+    places = [private, AzureService(login, "other", "read_write").place()]
+    places += [HuggingFaceService(HuggingFaceCredentials(key), r, "read_only").place() for r in ("me/a", "me/b")]
+    assert len(set(places)) == 4 and not any(key in p for p in places)
 
 
 @pytest.mark.parametrize("cut_off", ["error", "short"])
@@ -258,3 +320,4 @@ def test_sftp_syncs_the_folders_inside(local, sftp_server, base, folder):
         write(local.parent / "geo/deep/zoning.parquet", b"rezoned")
         service.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=[])
         assert (remote / "geo/deep/zoning.parquet").read_bytes() == b"rezoned"
+        assert service.place() == f"sftp:me@127.0.0.1:{port}/{base}"

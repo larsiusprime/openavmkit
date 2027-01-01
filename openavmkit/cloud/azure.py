@@ -68,6 +68,10 @@ class AzureService(CloudService):
             self.blob_service_client = None
             self.container_client = None
 
+    def place(self) -> str:
+        # Not the container's url, which can have a key in it
+        return f"azure:{self.container_client.primary_hostname}/{self.container_client.container_name}"
+
     def list_files(self, remote_path: str) -> list[CloudFile]:
         """List all the files at the given path on Azure
 
