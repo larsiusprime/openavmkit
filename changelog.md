@@ -6,6 +6,27 @@ All notable changes to this project will be documented in this file.
 ### ⚠️ Behavior changes
 
 - **Time-adjusted sale prices are brought to the valuation date, not to the last sale.** Each model group's time-adjustment schedule was based at its own last day (its latest sale), so time-adjusted prices, and every value modeled from them, were at that day's price level, a different day for each group, and never read `modeling.metadata.valuation_date`. The schedule is now based at the valuation date: a sale on that day keeps its price, earlier sales are brought forward and later ones back; a valuation date outside the schedule takes its nearest day's level. With no valuation date set, nothing changes. Where sales stop at the valuation date, values barely move; where the data runs past it, values come down (or up) to the valuation date's market level. On Berks County, PA (sales to June 2026, valuation date 2026-01-01): commercial values -18%, residential -3%.
+- **Street frontage on two-way streets is no longer doubled.** `data.process.enrich.streets` gets its streets from an OpenStreetMap graph that holds a two-way street once per direction, and it measured from both copies: a 60 ft lot had 120 ft of frontage on a two-way street, and 60 ft on a one-way one. Each street is now measured once. **What changes:** on two-way streets, `frontage_*`, `osm_frontage_*` and `osm_total_frontage_*` are half what they were, `depth_*` is double, and `land_area_somers_ft` changes to match; one-way streets stay the same. Which street comes first can also change where one-way and two-way streets of the same class meet. Streets cached with a signature (`in/osm/streets.signature.json`) are rebuilt on the next run, which can take a while. For a cache with no signature, delete `in/osm/streets.parquet` yourself. Models that use these fields need to be retrained.
+- **Streets are split where their name or type changes, and the same data gives the same frontage every time.** Where a street changed name or type between two intersections, all of it was given one of the names and one of the types, picked in no fixed order, so two identical runs could differ. Each part now has its own.
+- **More street frontage fixes in `data.process.enrich.streets`.** Existing caches with a signature are rebuilt.
+  - Divided roads, drawn as two lines, are counted once. Lots beside one had up to double the frontage.
+  - A street that changes type along a lot keeps all its frontage, under the highest type. Only one type's part was kept.
+  - Frontage is measured by length. Every ray counted as a full `spacing`, which was too much on curves.
+  - `osm_road_face_*` is the way the lot faces its street. It was about 45 degrees off, and could be opposite for lots west of a street.
+  - `max_ray_length` is used. Rays were always 25 m.
+  - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
+  - A streets cache made with other units or settings is rebuilt.
+
+### New features
+
+- **Ensembles save each member's weight in every row.** The `ensemble/` folder has a new `weights_<subset>.csv`, with one column per member. A `median` takes each row from its middle model or models, so neighboring parcels can be explained by different ones, and nothing said which. Other output files are unchanged.
+
+### Fixed
+
+- **Street enrichment no longer crashes on small or metric localities.** It failed with a `KeyError` when no parcel had as many as four streets, when no parcel was near a street at all, and in every locality with `locality.units` set to `metric`. All the street columns are now always there: slots with no street have 0 frontage and an `UNKNOWN` name and type. `land_area_somers_ft` is in feet in metric localities too.
+- **lcomp refits when its training data changes, not only when its columns or row count do.** With `use_saved_params`, a saved `lcomp_model.json` was reused whenever the training columns, row count and hyperparameters matched, so a re-run over the same sales with different prices (a new time adjustment) or corrected feature values silently valued every parcel from the old fit. On Berks County, PA, a re-run with time-adjusted prices 18% lower left lcomp's commercial values exactly where they were. The cache key now includes a hash of the training features and sale prices. Existing caches no longer match and are refit once.
+- **Variable recommendations no longer fail when one variable is left to score.** `calc_correlations` scored each variable's overlap with the others by dividing by how many others there were; with one variable that was 0/0, every score was NaN, the first pass stopped before recording its table, and `_calc_variable_recommendations` failed with `TypeError: 'NoneType' object is not subscriptable`. It happened on a group whose building fields are all zero (vacant land) running any model that starts the recommendations. A variable with nothing to overlap is now fully clear, so its score is its correlation with the target.
+- **`local_area` no longer starts the variable recommendations.** It always values from location and the building and land areas, whatever list it's given, so like `multi_mra` it doesn't need the reduced list; a group running only tree models and `local_area` now skips the recommendations step.
 
 ## [0.8.0] - 2026-12-17
 
