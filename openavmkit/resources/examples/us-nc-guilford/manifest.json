@@ -1,0 +1,104 @@
+{
+ "version": "2027-01",
+ "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-nc-guilford/2027-01",
+ "credit": "Data from Guilford County, NC, its cities and the state, and © OpenStreetMap contributors (ODbL). Owner details are left out.",
+ "streets_version": 3,
+ "files": {
+  "building.csv": {
+   "bytes": 79859644,
+   "sha256": "48ceff8d3341303feaff1559e7eb10e333098008fcfb40b0ca9c3969a792e7df"
+  },
+  "elevation.csv": {
+   "bytes": 9646084,
+   "sha256": "ddfcec03e38b9653db90e628cd742624b483e49e0c9ffeac615aba7a30e45c8b"
+  },
+  "invalid_sales.csv": {
+   "bytes": 6222,
+   "sha256": "1725dd157b036feb75476974c5eeeb3ec2a3d24426653aca675a420d0c19f012"
+  },
+  "noise.csv": {
+   "bytes": 4215153,
+   "sha256": "d5dd48f0b23941745ca67a49463716005c59b32904ff3e56dfcee1df8aaee2b4"
+  },
+  "parcels.csv": {
+   "bytes": 185339816,
+   "sha256": "6be72cbbe78733169696c8d717ea5d93fd08a5deaadf2f8407d76e19b64f70a5"
+  },
+  "ref_zoning.csv": {
+   "bytes": 22818,
+   "sha256": "f3bcef878238feed0d1c9da5f3f43c6a3627e67f0939a098b97b44e38e1cf7fb"
+  },
+  "sale.csv": {
+   "bytes": 98233418,
+   "sha256": "e56aebd85c7d9197851ecc9b88dc245b91051e7f977c4816ad649ed0b1cf1357"
+  },
+  "slope.csv": {
+   "bytes": 10110658,
+   "sha256": "43c3106f06e03bd99ae4f7802b22940c3b2bf1caa16a04bc5ae04723936b8349"
+  },
+  "geo/airport.parquet": {
+   "bytes": 6137,
+   "sha256": "346d55a025b150622aa2bd8ea4dd4a643e0d9a567aab8ab22d9730d25cc48cdb"
+  },
+  "geo/census_block_groups.parquet": {
+   "bytes": 1052187,
+   "sha256": "6076ec2d0bbdcdf9580d00007a13cf86d2ccc91aa74d5953954f024e5516cf75"
+  },
+  "geo/census_tracts.parquet": {
+   "bytes": 612163,
+   "sha256": "ac998060b1b86a3a60929d6c58d381b8936c99af39a7c5152eb0206257c5dddf"
+  },
+  "geo/central_business_district.parquet": {
+   "bytes": 4470,
+   "sha256": "e9beebf3bdc73eb4f6f3442eb6951f3aab1e309c424e0a51e250aa57ef0f264e"
+  },
+  "geo/city.parquet": {
+   "bytes": 1152207,
+   "sha256": "0af2a6e952294513e1cc19573c4fb60dc462b1abcdd73b129bca28496ab7dc97"
+  },
+  "geo/colleges.parquet": {
+   "bytes": 10539,
+   "sha256": "ae2acb70cf3fd9d895094513e5b6e73a41b1283380d4ae65d32643118c3b7ea0"
+  },
+  "geo/custom_neighborhoods.parquet": {
+   "bytes": 1893154,
+   "sha256": "34c6ac0dcba7cdd2b9e32ae5e6daacd505a7db6791d3dd18e985789cab85dc70"
+  },
+  "geo/golf_courses.parquet": {
+   "bytes": 101648,
+   "sha256": "5c7aee7ffca7bc6d9c54fd85cf57d1554cf61d09cb8462f60e67f4ec3c3d9fbd"
+  },
+  "geo/lakes.parquet": {
+   "bytes": 1440264,
+   "sha256": "5effa8be7886957cd0540948fadb29ba9093781ddf06699272ba9bce3d063ead"
+  },
+  "geo/parcels.parquet": {
+   "bytes": 62664210,
+   "sha256": "772b348708ea002a6e6aa4295754484badd10ef480772c2b82b9c2cc205a617a"
+  },
+  "geo/parks.parquet": {
+   "bytes": 76519,
+   "sha256": "a49ce3d17d0f27ba301198578dbf0414a514f44ccd95810e70c2bb7045b1f5ee"
+  },
+  "geo/school_district.parquet": {
+   "bytes": 83977,
+   "sha256": "046ee376f4556d1679e23206fe4da6828f453a443996bb9c784edc3d78c9d022"
+  },
+  "geo/universities.parquet": {
+   "bytes": 16725,
+   "sha256": "ffc2baf3bdd020cf793932f067b5c997637d14c3563b1a57de6806ee0a02e84e"
+  },
+  "geo/zoning.parquet": {
+   "bytes": 7677454,
+   "sha256": "eaebe24037efc14dd8d539ee24adc205c0a15625560c54888b52da098ca18413"
+  },
+  "osm/streets.parquet": {
+   "bytes": 18240067,
+   "sha256": "df7761ddaf7a106543a67e01410d0a83a50d7edfe24e681c481b8e71f2ad38d1"
+  },
+  "osm/streets.signature.json": {
+   "bytes": 232,
+   "sha256": "eb16b49921216e5a3b83281734bd5f53e246967ac1a1f93616e9950225e94163"
+  }
+ }
+}

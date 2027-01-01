@@ -206,65 +206,64 @@ Okay, you've got the library installed, and you have notebooks running. Before t
 
 First, you need to download an example dataset to work with. The Center for Land Economics has provided one based off of public domain data posted freely on local government websites. Let's download it.
 
-Here's a quick high level explanation:
+You do NOT need an account or any login credentials, and there is nothing to configure: the example's settings come with OpenAVMKit, and its data is downloaded from public storage.
 
-- The example data is stored on [Azure](https://azure.microsoft.com), Microsoft's cloud data service.
-- You'll set up a settings file locally that points to our public data repository on Azure
-- OpenAVMKit will read that file and use it to download the public example dataset for you
+### 1. Choose the example
 
-Crucially, you do NOT have to create an account or login credentials to connect to our public data repository.
-
-Let's go through the steps one by one.
-
-### 1. Create locality folder and cloud.json file
-
-The download goes through OpenAVMKit's cloud support, an optional extra: install it first with `pip install "openavmkit[cloud]"` (the Docker image and `[dev]` already include it).
-
-- Navigate to the directory you installed openavmkit to and find the `notebooks/pipeline/data` path.  
-- Create a folder with the name `us-nc-guilford`  
-- Inside that folder, create a new text file, name it `cloud.json`
-
-This folder will eventually contain all the data for the test locality. The `cloud.json` tells OpenAVMKit how to connect to the cloud service.
-
-### 2. Fill out cloud.json
-
-Open `cloud.json` in a text editor and paste the following text into it exactly:
-
-```json
-{
-	"type": "azure",
-	"azure_storage_container_url": "https://landeconomics.blob.core.windows.net/localities-public"
-}
-```
-
-We'll explain the full specification for this file later, but you don't need to worry about that just to download the expample dateset. For now just do the above.
-
-### 3. Downloading the data
-
-Go ahead and launch the jupyter environment, and navigate to the first notebook.
+Launch the jupyter environment, and open the first notebook, `01-assemble.ipynb`.
 
 In the second cell, edit it so that it reads `locality = "us-nc-guilford"`
 
 ![](../assets/images/jupyter_04.png)
 
-This tells the notebook what locality we're using. With that properly configured, run all the cells from the top, up to and including the one that reads `init_notebook(locality)`:
+This tells the notebook what locality we're using. There are two examples:
+
+| Locality | What it's good for | Download |
+| -------- | ------------------ | -------- |
+| `us-nc-guilford` | Guilford County, North Carolina. A whole county, and the one the tutorial follows | about 480 MB |
+| `us-va-petersburgcity` | The City of Petersburg, Virginia. Small, so everything runs faster | about 20 MB |
+
+### 2. Download the data
+
+Run all the cells from the top, up to and including the one that reads `init_notebook(locality)`:
 
 ![](../assets/images/jupyter_05.png)
 
 Note that the system has created a folder for your locality on your local disk. The exact location will depend on where you installed openavmkit.
 
-Next, run the cloud synchronization cell:
-
-![](../assets/images/jupyter_06.png)
-
-If you set everything up correctly, you should see a log of all the files being downloaded, and your `notebooks/pipeline/data/us-nc-guilford/` folder should now have two folders inside it:
+Next, run the cell that calls `get_example(locality)`. When it says the example is ready, your `notebooks/pipeline/data/us-nc-guilford/` folder has two folders inside it:
 
 - `in/` --> contains all your input files, including `settings.json`
 - `out/` --> will contain all the output the notebook files generate
 
+The next cell, `cloud_sync`, is for cloud storage of your own. Without a `cloud.json` file it only warns that there isn't one, and you can ignore that.
+
 Now you have everything you need to run the basic notebooks on the test data! From here you should be able to just run the notebooks themselves.
 
+#### Changing an example
+
+You can change anything in `in/`, such as `settings.json`. Each time the `get_example` cell runs:
+
+| Your file | What happens |
+| --------- | ------------ |
+| Missing | It's downloaded |
+| Unchanged since it was downloaded | It's updated, if your version of OpenAVMKit has a newer one |
+| Edited, or there before you first ran `get_example` | It's kept, and the cell names it |
+| One you added | Nothing |
+
+- To get an original back, delete your copy and run the cell.
+- Settings you edited are not merged with a newer version's. To see what changed, compare yours with [the example's](https://github.com/larsiusprime/openavmkit/tree/master/openavmkit/resources/examples).
+- For a longer project, copy the folder to a new name, such as `us-nc-guilford_mine`, and set `locality` to that. It's no longer an example, so `get_example` isn't run on it.
+- If you set the example up with an earlier version of OpenAVMKit, delete its `cloud.json`, and rename the folder to start afresh with the current data.
+
 You can switch between localities by editing the name of the locality variable at the top of each notebook. If you do this, be sure to reset and clear the notebook after changing the locality.
+
+Without the notebooks, the same download is:
+
+```python
+from openavmkit.examples import get_example
+get_example("us-va-petersburgcity", "some/folder")
+```
 
 **Once this works**, you've confirmed your install is healthy and you've seen what a successful run looks like end-to-end. Now go to **[Build a jurisdiction from scratch](tutorial.md)** — the real walkthrough for onboarding your own data.
 
@@ -350,9 +349,7 @@ Instructions on how to setup up accounts/credentials on these services is beyond
 
 ### 3. Syncing the data
 
-Downloading data from a cloud service you control works exactly the same way as downloading from the public test repository that we provide. 
-The main difference is that if you have your access set to `read_write`, you will also be able to upload data. To upload data, simply run the
-same `cloud_sync` function in the notebook.
+To sync, run the `cloud_sync` cell in the first notebook. It downloads data from your cloud service and, if your access is set to `read_write`, uploads it too.
 
 The synchronization function is very simple:
 
