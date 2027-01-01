@@ -3,10 +3,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
 ### ⚠️ Behavior changes
 
 - **Time-adjusted sale prices are brought to the valuation date, not to the last sale.** Each model group's time-adjustment schedule was based at its own last day (its latest sale), so time-adjusted prices, and every value modeled from them, were at that day's price level, a different day for each group, and never read `modeling.metadata.valuation_date`. The schedule is now based at the valuation date: a sale on that day keeps its price, earlier sales are brought forward and later ones back; a valuation date outside the schedule takes its nearest day's level. With no valuation date set, it's January 1 of the current year, as in the rest of OpenAVMKit; that changes values only where sales run past January 1. Where sales stop at the valuation date, values barely move; where the data runs past it, values come down (or up) to the valuation date's market level. On Berks County, PA (sales to June 2026, valuation date 2026-01-01), the estimated effect is commercial values -18%, residential -3%. To pick this up in an existing project, re-run from `02-clean.ipynb` with its checkpoints cleared.
-- **Street frontage on two-way streets is no longer doubled.** `data.process.enrich.streets` gets its streets from an OpenStreetMap graph that holds a two-way street once per direction, and it measured from both copies: a 60 ft lot had 120 ft of frontage on a two-way street, and 60 ft on a one-way one. Each street is now measured once. **What changes:** on two-way streets, `frontage_*`, `osm_frontage_*` and `osm_total_frontage_*` are half what they were, `depth_*` is double, and `land_area_somers_ft` changes to match; one-way streets stay the same. Which street comes first can also change where one-way and two-way streets of the same class meet. Streets cached with a signature (`in/osm/streets.signature.json`) are rebuilt on the next run, which can take a while. For a cache with no signature, delete `in/osm/streets.parquet` yourself. Models that use these fields need to be retrained.
+- **Sales with no year built take the building's age from the parcel record.** In 0.8.0, if the sales table had no year built, or left it blank, `bldg_age_years` (and `bldg_effective_age_years`) was 0 on those sales, as if each building was new when it sold, and the parcel's own year never replaced it. Linear models learned the wrong effect of age: on one county, 95% of sales were affected, and the residential median ratio was 0.64. The age is now left blank and filled from the parcel. A recorded year built of 0 or less still gives an age of 0. To pick this up in an existing project, re-run from `01-assemble.ipynb` with its checkpoints cleared.
+- **Street frontage on two-way streets is no longer doubled.** `data.process.enrich.streets` gets its streets from an OpenStreetMap graph that holds a two-way street once per direction, and it measured from both copies: a 60 ft lot had 120 ft of frontage on a two-way street, and 60 ft on a one-way one. Each street is now measured once. **What changes:** on two-way streets, `frontage_*`, `osm_frontage_*` and `osm_total_frontage_*` are half what they were, `depth_*` is double, and `land_area_somers_ft` changes to match; one-way streets stay the same. Which street comes first can also change where one-way and two-way streets of the same class meet. Streets cached with a signature (`in/osm/streets.signature.json`) are rebuilt on the next run, which can take a while. For a cache with no signature, delete `in/osm/streets.parquet` yourself. The public Guilford and Petersburg datasets came with one like that. Models that use these fields need to be retrained.
 - **Streets are split where their name or type changes, and the same data gives the same frontage every time.** Where a street changed name or type between two intersections, all of it was given one of the names and one of the types, picked in no fixed order, so two identical runs could differ. Each part now has its own.
 - **More street frontage fixes in `data.process.enrich.streets`.** Existing caches with a signature are rebuilt.
   - Divided roads, drawn as two lines, are counted once. Lots beside one had up to double the frontage.
@@ -17,7 +20,7 @@ All notable changes to this project will be documented in this file.
   - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
   - A streets cache made with other units or settings is rebuilt.
 - **A model's entry takes every setting it omits from the `default` entry, as the docs say.** Only `ind_vars` was; `n_trials`, `interactions`, `locations`, `log`, `intercept`, `optimize_vars`, `use_gpu` and `categories` in `default` were ignored for any model with an entry of its own, even an empty one, which used the built-in value (50 trials, say). **What changes:** if your `default` entry has any of these, models with their own entries now use them. To keep a model as it was, set the built-in value in its own entry. A tree model whose `n_trials` changes is tuned again.
-- **`mra` and `multi_mra` models with `"log": true` are now clamped by default.** Parcels past the training sales (bigger than any that sold, or with a wrong record) get different, usually much lower, values; the rest keep theirs. Set `"clamp": false` on the model to keep the old values. See the `clamp` entry under New features.
+- **`mra` and `multi_mra` models with `"log": true` are now clamped by default.** Parcels past the training sales (bigger than any that sold, or with a wrong record) get different, usually much lower, values; the rest keep theirs. Set `"clamp": false` on the model to keep the old values. A model that now takes `"log": true` from the `default` entry (above) is clamped too. See the `clamp` entry under New features.
 
 ### New features
 
@@ -30,6 +33,10 @@ All notable changes to this project will be documented in this file.
 - **lcomp refits when its training data changes, not only when its columns or row count do.** With `use_saved_params`, a saved `lcomp_model.json` was reused whenever the training columns, row count and hyperparameters matched, so a re-run over the same sales with different prices (a new time adjustment) or corrected feature values silently valued every parcel from the old fit. On Berks County, PA, a re-run with time-adjusted prices 18% lower left lcomp's commercial values exactly where they were. The cache key now includes a hash of the training features and sale prices. Existing caches no longer match and are refit once.
 - **Variable recommendations no longer fail when one variable is left to score.** `calc_correlations` scored each variable's overlap with the others by dividing by how many others there were; with one variable that was 0/0, every score was NaN, the first pass stopped before recording its table, and `_calc_variable_recommendations` failed with `TypeError: 'NoneType' object is not subscriptable`. It happened on a group whose building fields are all zero (vacant land) running any model that starts the recommendations. A variable with nothing to overlap is now fully clear, so its score is its correlation with the target.
 - **`local_area` no longer starts the variable recommendations.** It always values from location and the building and land areas, whatever list it's given, so like `multi_mra` it doesn't need the reduced list; a group running only tree models and `local_area` now skips the recommendations step.
+
+### Dependencies
+
+- `lightgbm` 4.6.0 → 4.7.0, `optuna-integration` 4.6.0 → 5.1.0, `census` 0.8.26 → 0.8.27.
 
 ## [0.8.0] - 2026-12-17
 
@@ -305,5 +312,3 @@ All notable changes to this project will be documented in this file.
 - Moved .env file loading out of cloud_sync() and into init_notebook()
 - Removed need to manually specify location of .env file -- system finds it automatically
 - Routine dependabot updates to libraries and automated actions
-
-## [Unreleased]
