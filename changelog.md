@@ -16,10 +16,12 @@ All notable changes to this project will be documented in this file.
   - `max_ray_length` is used. Rays were always 25 m.
   - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
   - A streets cache made with other units or settings is rebuilt.
+- **`mra` and `multi_mra` models with `"log": true` are now clamped by default.** Parcels past the training sales (bigger than any that sold, or with a wrong record) get different, usually much lower, values; the rest keep theirs. Set `"clamp": false` on the model to keep the old values. See the `clamp` entry under New features.
 
 ### New features
 
 - **Ensembles save each member's weight in every row.** The `ensemble/` folder has a new `weights_<subset>.csv`, with one column per member. A `median` takes each row from its middle model or models, so neighboring parcels can be explained by different ones, and nothing said which. Other output files are unchanged.
+- **Any model has a `clamp` setting: it can stop going past its training data.** A parcel unlike any sale was valued from whatever the model learned; a linear model extends its fitted line, which on a log model grows exponentially, and a county's run gave a 203,000 sq ft parcel (largest sale 11,546 sq ft) a value of $7.1 × 10^18, which the median ensemble kept because both linear models blew up. With `clamp` on, whatever the engine, each variable is capped at the range seen in training before predicting, and each prediction is kept between half the lowest and twice the highest sale price it was fit on. Multi-MRA also caps each location's own regression near that location's sales, and MRA and Multi-MRA contributions files get a `clamp` column for what the cap took off. Parcels inside the range are valued as before. Predictions say which parcels were capped (`clamped_variables`, `clamped_value`), and the run prints how many. It can be set for every model in the `default` entry, and is never applied to `assessor`, `pass_through` or `ground_truth`. On by default for `mra` and `multi_mra` with `"log": true`, where it helps real big properties as well as wrong records; off for the rest, where it can undervalue them. See [advanced_settings.md](docs/docs/advanced_settings.md#clamp--dont-extrapolate-past-the-training-data-per-model).
 
 ### Fixed
 
