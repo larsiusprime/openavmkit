@@ -381,7 +381,7 @@ Three combination strategies:
 
 For `median`/`mean` you can **manually pick the ensemble members** with an explicit `models` list — by default it is a whitelist (those exact models, no pruning). Add `"optimize": true` to instead greedily prune from that list, or omit `models` to optimize over every model that ran. See [advanced_settings.md → `modeling.instructions.<stage>.ensemble`](advanced_settings.md#modelinginstructionsmainvacantensemble).
 
-All three also **reassemble per-feature `params_<subset>.csv` / `contributions_<subset>.csv`** for the ensemble itself (and stamp `ensemble_meta.json`), so the ensemble is as interpretable as the individual models — see [tutorial.md § per-model output](tutorial.md). See [advanced_settings.md → `modeling.instructions.<stage>.ensemble`](advanced_settings.md#modelinginstructionsmainvacantensemble) for full configuration including the `locations` list.
+All three also **reassemble per-feature `params_<subset>.csv` / `contributions_<subset>.csv`** for the ensemble itself (and stamp `ensemble_meta.json`, and record each member's weight in every row in `weights_<subset>.csv`), so the ensemble is as interpretable as the individual models — see [tutorial.md § per-model output](tutorial.md). See [advanced_settings.md → `modeling.instructions.<stage>.ensemble`](advanced_settings.md#modelinginstructionsmainvacantensemble) for full configuration including the `locations` list.
 
 ---
 

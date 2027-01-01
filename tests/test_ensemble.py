@@ -717,3 +717,56 @@ def test_ensemble_beeswarm_missing_file_is_noop(tmp_path):
 	)
 	# No contributions_sales.csv on disk -> quietly returns.
 	_ensemble_beeswarm(smr, str(tmp_path), title="grp/ensemble")
+
+
+def _weights_case(tmp_path, preds, mode, prediction, selection=None):
+	"""Write an ensemble over members with no contributions files; return its weights table."""
+	keys = [f"p{i}" for i in range(len(prediction))]
+	all_results = SimpleNamespace(
+		model_results={m: _univ_member(keys, v) for m, v in preds.items()}
+	)
+	results = _ensemble_results(pd.DataFrame({"key": keys, "prediction": prediction}))
+	sel = {"universe": pd.Series(selection, index=keys)} if selection else None
+	with pytest.warns(UserWarning):
+		_write_ensemble_contributions(
+			results, str(tmp_path), {}, list(preds), all_results, mode=mode, local_selection=sel
+		)
+	return pd.read_csv(tmp_path / "ensemble" / "weights_universe.csv").set_index("key")
+
+
+@pytest.mark.parametrize("mode", ["median", "mean"])
+def test_ensemble_weights_reproduce_the_prediction(tmp_path, mode):
+	nan = np.nan
+	# Odd, even (m3 absent), and one present member.
+	preds = {"m1": [10.0, 10.0, nan], "m2": [20.0, 30.0, 7.0], "m3": [60.0, nan, nan]}
+	expected = _aggregate_ensemble(pd.DataFrame(preds), list(preds), mode).to_numpy()
+	w = _weights_case(tmp_path, preds, mode, expected)
+	assert list(w.columns) == list(preds)
+	np.testing.assert_allclose(w.sum(axis=1), 1.0)
+	np.testing.assert_allclose(np.nansum(w.to_numpy() * pd.DataFrame(preds).to_numpy(), axis=1), expected)
+	if mode == "median":
+		assert w.to_numpy().tolist() == [[0, 1, 0], [0.5, 0.5, 0], [0, 1, 0]]
+
+
+def test_local_ensemble_weights_name_the_selected_model(tmp_path):
+	preds = {"m1": [10.0, 10.0], "m2": [20.0, 30.0]}
+	w = _weights_case(tmp_path, preds, "local", [20.0, 10.0], selection=["m2", "m1"])
+	assert w.to_numpy().tolist() == [[0, 1], [1, 0]]
+
+
+def test_ensemble_sales_weights_carry_both_keys(tmp_path):
+	sales = pd.DataFrame({"key": ["p1", "p1"], "key_sale": ["s1", "s2"], "prediction": [20.0, 5.0]})
+	empty = pd.DataFrame(columns=["key", "key_sale", "prediction"])
+	results = SimpleNamespace(model_name="ensemble", df_test=empty, df_sales=sales, df_universe=empty)
+	members = {
+		m: SimpleNamespace(df_sales=sales[["key", "key_sale"]], pred_sales=SimpleNamespace(y_pred=np.array(v)))
+		for m, v in {"m1": [10.0, 1.0], "m2": [20.0, 5.0], "m3": [30.0, 9.0]}.items()
+	}
+	with pytest.warns(UserWarning):
+		_write_ensemble_contributions(
+			results, str(tmp_path), {}, list(members), SimpleNamespace(model_results=members), mode="median"
+		)
+	w = pd.read_csv(tmp_path / "ensemble" / "weights_sales.csv")
+	assert list(w.columns) == ["key", "key_sale", "m1", "m2", "m3"]
+	assert w["key_sale"].tolist() == ["s1", "s2"]
+	assert w["m2"].tolist() == [1, 1]

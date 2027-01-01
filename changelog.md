@@ -16,6 +16,10 @@ All notable changes to this project will be documented in this file.
   - Unclassified roads, which are minor public roads in OpenStreetMap, rank just above residential ones. They ranked below service roads, so a lot's first street could be an alley or a driveway instead.
   - A streets cache made with other units or settings is rebuilt.
 
+### New features
+
+- **Ensembles save each member's weight in every row.** The `ensemble/` folder has a new `weights_<subset>.csv`, with one column per member. A `median` takes each row from its middle model or models, so neighboring parcels can be explained by different ones, and nothing said which. Other output files are unchanged.
+
 ### Fixed
 
 - **Street enrichment no longer crashes on small or metric localities.** It failed with a `KeyError` when no parcel had as many as four streets, when no parcel was near a street at all, and in every locality with `locality.units` set to `metric`. All the street columns are now always there: slots with no street have 0 frontage and an `UNKNOWN` name and type. `land_area_somers_ft` is in feet in metric localities too.

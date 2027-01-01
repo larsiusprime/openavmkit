@@ -3220,7 +3220,7 @@ def _write_ensemble_contributions(
     local_selection: dict[str, pd.Series] | None = None,
     verbose: bool = False,
 ):
-    """Assemble ensemble ``contributions_*`` and ``params_*`` files from members.
+    """Assemble ensemble ``contributions_*``, ``params_*`` and ``weights_*`` files from members.
 
     Each supported ensemble is, per row, a convex combination of its members'
     predictions, so the ensemble's per-feature contribution is the matching
@@ -3235,6 +3235,8 @@ def _write_ensemble_contributions(
     residual ``prediction - sum(feature contributions)`` so reconstruction is
     exact and non-decomposable members (e.g. ``local_area``) fold cleanly into
     the base.
+
+    The weights themselves are saved as ``weights_*``, one column per member.
 
     Parameters
     ----------
@@ -3323,6 +3325,16 @@ def _write_ensemble_contributions(
                 weights[m_key] = (sel == m_key).astype(float)
         else:
             raise ValueError(f"Unrecognized ensemble contribution mode \"{mode}\"!")
+
+        # Which member(s) each row's value came from. Kept out of contributions_*.csv, where
+        # an unrecognized column is read as a feature.
+        df_weights = pd.DataFrame(
+            {m_key: weights[m_key].reindex(ref_index).fillna(0.0) for m_key in members},
+            index=ref_index,
+        ).reset_index()
+        if merge_key == "key_sale" and "key" in ref_df.columns:
+            df_weights.insert(0, "key", ref_df["key"].astype(str).to_numpy())
+        df_weights.to_csv(f"{path}/weights_{name}.csv", index=False)
 
         # Accumulate per-row weighted feature contributions across members. Alongside them
         # we track what the base SHOULD be (the same weighted sum over the members' own base
