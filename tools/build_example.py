@@ -41,7 +41,7 @@ RECIPES = {
         ],
         # owners, county staff, and legal descriptions, where some plats are named after their owner
         "drop": ["PROPERTY_OWNER", "property_owner", "OWNER_MAIL_*", "PROP_OWNER?_FULLNAME", "ELDERLY_EXCL", "VETRANS_EXCL", "COMMENTS", "PROPERTY_DESCR",
-                 "EDITOR_NAME", "CREATED_BY"],
+                 "EDITOR_NAME", "CREATED_BY", "created_user", "CREATED_USER", "last_edited_user", "LAST_EDITED_USER"],
         "owners": {"parcels.csv": ["PROPERTY_OWNER", "PROP_OWNER1_FULLNAME", "PROP_OWNER2_FULLNAME", "OWNER_MAIL_1"]},
     },
     "us-va-petersburgcity": {
@@ -61,7 +61,7 @@ RECIPES = {
     },
 }
 # A column named like one of these must be dropped, or be listed here as harmless.
-PERSONAL = re.compile(r"owner|mail|grantor|grantee|previous|buyer|seller|taxpayer|care_?of|editor|created_by|phone|elder|vetr|veteran", re.I)
+PERSONAL = re.compile(r"owner|mail|grantor|grantee|previous|buyer|seller|taxpayer|care_?of|editor|created_by|created_user|edited_user|phone|elder|vetr|veteran", re.I)
 HARMLESS = {"ownership", "nconemap:OWNER", "phone"}  # of parks and universities
 
 
