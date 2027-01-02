@@ -5024,6 +5024,22 @@ def _get_sort_by(container: dict, default_value=None):
     }
 
 
+def _drop_exact_copies(df: pd.DataFrame, verbose: bool = False) -> pd.DataFrame:
+    """Drop rows that match an earlier row in every column, geometry included."""
+    comparable = {}
+    for i, col in enumerate(df.columns):
+        s = df.iloc[:, i]
+        if isinstance(s.dtype, gpd.array.GeometryDtype):
+            s = s.to_wkb()
+        elif s.dtype == object:
+            s = s.map(repr)  # lists and dicts can't be hashed
+        comparable[i] = s
+    is_copy = pd.DataFrame(comparable, index=df.index).duplicated()
+    if verbose and is_copy.any():
+        print(f"Dropped {is_copy.sum()} exact copies of other rows")
+    return df[~is_copy].reset_index(drop=True)
+
+
 def _handle_duplicated_rows(
     df_in: pd.DataFrame, dupes: str | dict, verbose: bool = False
 ) -> pd.DataFrame:
@@ -5034,6 +5050,9 @@ def _handle_duplicated_rows(
     # source declared dupes:"allow" keeps ALL rows instead of silently de-duping on key.
     if isinstance(dupes, dict) and dupes.get("allow"):
         return df_in
+    # get_dupes() resolves a geometry layer with no key and no "dupes" to {"exact": True}
+    if isinstance(dupes, dict) and dupes.get("exact"):
+        return _drop_exact_copies(df_in, verbose=verbose)
     subset = dupes.get("subset", "key")
     if not isinstance(subset, list):
         subset = [subset]

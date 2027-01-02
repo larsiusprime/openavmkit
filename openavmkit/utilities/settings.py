@@ -2116,14 +2116,21 @@ def get_dupes(entry: dict, df: pd.DataFrame = None, is_geometry: bool = False):
                 key_cols = [k for k in ["key", "key2", "key3"] if k in df]
                 if key_cols:
                     col = key_cols[0]
+                elif dupes_was_none:
+                    # No key: an overlay such as flood zones or zoning, where many shapes share
+                    # a value. No column identifies a shape, so only exact copies are duplicates.
+                    return {"exact": True}
                 else:
                     cols = [col for col in df.columns.values if col != "geometry"]
                     col = cols[0]
+                    num_dropped = int(df.duplicated(subset=[col]).sum())
+                    if num_dropped > 0:
+                        warnings.warn(
+                            f"'dupes' is \"auto\" on a geometry layer with no key column, so one shape is kept per value "
+                            f"of \"{col}\": {num_dropped} of {len(df)} shapes are dropped. To keep them, remove 'dupes' "
+                            f"or set it to \"allow\"."
+                        )
                 dupes = {"subset": [col], "sort_by": [col, "asc"], "drop": True}
-                if dupes_was_none and col not in ["key", "key2", "key3"]:
-                    warnings.warn(
-                        f"'dupes' not found and no key column present, defaulting to \"{col}\" as de-dupe key. Set 'dupes' explicitly to remove this warning."
-                    )
             else:
                 keys = ["key_sale", "key", "key2", "key3"]
                 matched = False
