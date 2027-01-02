@@ -648,6 +648,16 @@ def process_data(
             'No "sales" merge instructions found. data.process.merge must have exactly two keys: "universe", and "sales"'
         )
 
+    if len(merge_univ) == 0:
+        raise ValueError(
+            "data.process.merge.universe is empty. It must name at least one loaded dataframe of parcels."
+        )
+    if len(merge_sales) == 0:
+        raise ValueError(
+            "data.process.merge.sales is empty. It must name at least one loaded dataframe of sales: OpenAVMKit "
+            "needs sales to work from. If your jurisdiction doesn't publish sale prices, you'll need another source."
+        )
+
     df_univ = _merge_dict_of_dfs(dataframes, merge_univ, settings, required_key="key")
     from openavmkit.condos import apply_deferred_land_share, apply_inherited_fields
     df_univ = apply_deferred_land_share(df_univ, settings, verbose=verbose)
@@ -3164,8 +3174,10 @@ def _enrich_sale_age_days(df: pd.DataFrame, settings: dict) -> pd.DataFrame:
             df["sale_date"], format="%Y-%m-%d", errors="coerce"
         )
     
+    # In seconds: in nanoseconds, the default, an age over 292 years overflows, and one sale
+    # dated in the 1700s stopped the run.
     df.loc[~sale_date_as_datetime.isna(), "sale_age_days"] = (
-        val_date - sale_date_as_datetime
+        pd.Timestamp(val_date).as_unit("s") - sale_date_as_datetime.dt.as_unit("s")
     ).dt.days
     return df
 
@@ -5024,6 +5036,22 @@ def _get_sort_by(container: dict, default_value=None):
     }
 
 
+def _drop_exact_copies(df: pd.DataFrame, verbose: bool = False) -> pd.DataFrame:
+    """Drop rows that match an earlier row in every column, geometry included."""
+    comparable = {}
+    for i, col in enumerate(df.columns):
+        s = df.iloc[:, i]
+        if isinstance(s.dtype, gpd.array.GeometryDtype):
+            s = s.to_wkb()
+        elif s.dtype == object:
+            s = s.map(repr)  # lists and dicts can't be hashed
+        comparable[i] = s
+    is_copy = pd.DataFrame(comparable, index=df.index).duplicated()
+    if verbose and is_copy.any():
+        print(f"Dropped {is_copy.sum()} exact copies of other rows")
+    return df[~is_copy].reset_index(drop=True)
+
+
 def _handle_duplicated_rows(
     df_in: pd.DataFrame, dupes: str | dict, verbose: bool = False
 ) -> pd.DataFrame:
@@ -5034,6 +5062,9 @@ def _handle_duplicated_rows(
     # source declared dupes:"allow" keeps ALL rows instead of silently de-duping on key.
     if isinstance(dupes, dict) and dupes.get("allow"):
         return df_in
+    # get_dupes() resolves a geometry layer with no key and no "dupes" to {"exact": True}
+    if isinstance(dupes, dict) and dupes.get("exact"):
+        return _drop_exact_copies(df_in, verbose=verbose)
     subset = dupes.get("subset", "key")
     if not isinstance(subset, list):
         subset = [subset]
@@ -5333,11 +5364,23 @@ def _merge_dict_of_dfs(
     # Reconcile conflicts
     for base_field in s_reconcile:
         df_ids = s_reconcile[base_field]
-        if base_field not in all_cols:
+        # The rules are shared by the universe merge and the sales merge, so one meant for the other merge is
+        # skipped here. A name that matches nothing that was loaded is a mistake in the settings.
+        if not any(base_field in df.columns for df in dataframes.values()):
             raise ValueError(
                 f"Reconciliation field '{base_field}' not found in any of the dataframes."
             )
+        unknown = [df_id for df_id in df_ids if df_id not in dataframes]
+        if unknown:
+            raise ValueError(
+                f"Reconciliation rule for '{base_field}' names dataframes that were not loaded: {unknown}"
+            )
+        if base_field not in all_cols:
+            continue
+        # Only a dataframe whose copy of the field was renamed has a column to fill from: not one outside this
+        # merge, one without the field, or the first one, which keeps the field's own name.
         child_fields = [f"{base_field}_{df_id}" for df_id in df_ids]
+        child_fields = [field for field in child_fields if field in conflicts.get(base_field, [])]
         if base_field in conflicts:
             old_child_fields = conflicts[base_field]
             old_child_fields = [
