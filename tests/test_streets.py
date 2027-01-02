@@ -92,6 +92,29 @@ def test_a_cache_from_an_older_calculation_is_rebuilt(block):
     assert os.path.exists(data._STREETS_CACHE_PATH)
 
 
+@pytest.mark.parametrize("downcasting_off", [True, False])  # modeling.py turns it off, for everything
+def test_new_streets_have_the_same_types_as_cached_ones(block, downcasting_off):
+    """Numbers left as objects made XGBoost fail, but only on the run that built the streets."""
+    with data.pd.option_context("future.no_silent_downcasting", downcasting_off):
+        new = data._enrich_df_streets(block, SETTINGS)
+        cached = data._enrich_df_streets(block, SETTINGS)
+    assert new.dtypes.astype(str).to_dict() == cached.dtypes.astype(str).to_dict()
+    assert new["frontage_m_1"].dtype == new["osm_total_frontage_m"].dtype == new["osm_road_angle_1"].dtype == float
+
+
+@pytest.mark.parametrize("moved, reused", [(7e-15, True), (1e-5, False)])
+def test_a_cache_made_on_another_computer_is_used_but_not_one_for_other_parcels(block, moved, reused):
+    """The same parcels' bounds can differ in the last digit from one computer to another."""
+    data._enrich_df_streets(block, SETTINGS)
+    with open(data._STREETS_SIG_PATH) as f:
+        signature = json.load(f)
+    signature["bounds"]["miny"] += moved
+    with open(data._STREETS_SIG_PATH, "w") as f:
+        json.dump(signature, f)
+    data.pd.read_parquet(data._STREETS_CACHE_PATH).assign(osm_total_frontage_m=999.0).to_parquet(data._STREETS_CACHE_PATH)
+    assert (data._enrich_df_streets(block, SETTINGS).iloc[0]["osm_total_frontage_m"] == 999.0) == reused
+
+
 @pytest.mark.parametrize("units", ["imperial", "metric"])
 @pytest.mark.parametrize("streets", [0, 1, 4])
 def test_the_columns_do_not_depend_on_how_many_streets_there_are(tmp_path, monkeypatch, capsys, streets, units):

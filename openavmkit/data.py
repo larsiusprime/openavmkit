@@ -2338,6 +2338,24 @@ def _read_streets_signature() -> dict | None:
         return None
 
 
+def _same_streets_signature(cached: dict, current: dict) -> bool:
+    """Whether a cached streets file's signature is for these parcels and settings.
+
+    The bounds may differ by a rounding error: reprojecting the same parcels on another computer can change their last
+    digit, and a file made elsewhere (such as an example's) would be rebuilt for nothing.
+    """
+    def rest(s):
+        return {k: v for k, v in s.items() if k != "bounds"}
+
+    a, b = cached.get("bounds"), current["bounds"]
+    return (
+        rest(cached) == rest(current)
+        and isinstance(a, dict)
+        and a.keys() == b.keys()
+        and all(abs(a[k] - b[k]) <= 1e-7 for k in b)  # about a centimeter, in degrees
+    )
+
+
 def _write_streets_signature(signature: dict) -> None:
     """Record what parcel set the cached streets file was built from."""
     try:
@@ -2429,7 +2447,7 @@ def _enrich_df_streets(
     # must not be merged in as if it matched.
     if os.path.exists(_STREETS_CACHE_PATH):
         cached_sig = _read_streets_signature()
-        if cached_sig is not None and cached_sig != signature:
+        if cached_sig is not None and not _same_streets_signature(cached_sig, signature):
             if verbose:
                 print(
                     f"--> {_STREETS_CACHE_PATH} does not match the current parcel set "
@@ -3035,6 +3053,8 @@ def _finish_df_streets(df: gpd.GeoDataFrame, settings: dict) -> gpd.GeoDataFrame
         for stub in [*stubs, "road_angle"]:
             if f"{stub}_{i}" not in df:
                 df[f"{stub}_{i}"] = np.nan
+            # the pivot that made these columns held text too, so it left the numbers as objects
+            df[f"{stub}_{i}"] = pd.to_numeric(df[f"{stub}_{i}"])
         for stub in _STREET_TEXT_STUBS:
             if f"{stub}_{i}" not in df:
                 df[f"{stub}_{i}"] = None

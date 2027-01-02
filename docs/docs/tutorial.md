@@ -30,20 +30,9 @@ Before anything else, make sure your install is complete and your virtual enviro
 
 Confirm before continuing: your terminal prompt shows `(venv)`, `pytest` passes, and `jupyter notebook` opens a browser tab listing your repo files.
 
-### A.2 Set up the sample locality
+### A.2 About the sample data
 
-1. Inside your OpenAVMKit checkout, navigate to `notebooks/pipeline/data/`.
-2. Create a folder named `us-nc-guilford`.
-3. Inside it, create a file named `cloud.json` with this content:
-
-    ```json
-    {
-        "type": "azure",
-        "azure_storage_container_url": "https://landeconomics.blob.core.windows.net/localities-public"
-    }
-    ```
-
-That's it. No credentials needed — it's a public read-only container.
+There is nothing to set up. The locality's settings come with OpenAVMKit, and the first notebook downloads its data (about 480 MB) from public storage. Owner names and mailing addresses have been left out of it.
 
 ### A.3 Run
 
@@ -57,7 +46,7 @@ In the second cell, set:
 locality = "us-nc-guilford"
 ```
 
-Run all cells from the top. The `cloud_sync` cell will download the input data to `notebooks/pipeline/data/us-nc-guilford/in/`. Subsequent cells load, enrich, and tag model groups. Watch for the `examine_sup` output near the end — every numeric and categorical field should have sensible non-null counts.
+Run all cells from the top. The `get_example` cell downloads the input data to `notebooks/pipeline/data/us-nc-guilford/in/`. (The `cloud_sync` cell after it is for cloud storage of your own. It warns that there is no `cloud.json`, which is fine.) Subsequent cells load, enrich, and tag model groups. Watch for the `examine_sup` output near the end — every numeric and categorical field should have sensible non-null counts.
 
 Now run, in order:
 
@@ -75,7 +64,7 @@ After all four notebooks run cleanly:
 - `data/us-nc-guilford/out/reports/` has ratio study and equity reports
 - The `examine_sup` output shows non-null fields for every parcel, sales correctly partitioned into model groups
 
-If any stage errors out: check the install (re-run `pytest` from the repo root), confirm Python is 3.11, and confirm `cloud.json` is in the right place.
+If any stage errors out: check the install (re-run `pytest` from the repo root), confirm Python is 3.11, and run the `get_example` cell again: it checks every file it downloaded.
 
 **For full reference**, see [notebooks/README.md](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/README.md) for the run-order map and [recipe.md](recipe.md) for what each public function does.
 
@@ -200,7 +189,7 @@ The setting affects:
 
 #### data.load
 
-This is where most onboarding work happens. Each subkey under `data.load` declares a file, its column-to-canonical-field mapping, and any computed columns. A real example from [us-nc-guilford](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-nc-guilford/in/settings.json):
+This is where most onboarding work happens. Each subkey under `data.load` declares a file, its column-to-canonical-field mapping, and any computed columns. A real example from [us-nc-guilford](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/resources/examples/us-nc-guilford/settings.json):
 
 ```json
 {
@@ -286,7 +275,7 @@ Each model group has a name and a filter expression. Filters are nested-list exp
 }
 ```
 
-For more sophisticated splits — handling vacant vs. improved sub-types, common-area exclusions, or filter reuse via `$$ref` — see the [us-nc-guilford settings](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-nc-guilford/in/settings.json) `model_groups` block.
+For more sophisticated splits — handling vacant vs. improved sub-types, common-area exclusions, or filter reuse via `$$ref` — see the [us-nc-guilford settings](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/resources/examples/us-nc-guilford/settings.json) `model_groups` block.
 
 **For everything else** — preprocessor syntax (`__` comments, `$$` variable refs, `!` and `+` flags), the full enrichment menu, modeling overrides, ratio study tuning — see [advanced_settings.md](advanced_settings.md). The minimum viable settings above is enough to run notebook 1; layer on advanced features once that's working.
 
@@ -640,6 +629,5 @@ You now have a working AVM. To go further:
 - **[config.md](config.md)** — environment-level config: cloud storage credentials, Census API key, PDF report generation.
 - **[AGENTS.md](https://github.com/larsiusprime/openavmkit/blob/master/AGENTS.md)** — extending OpenAVMKit (new models, new equity studies, new enrichment sources).
 - **Canonical examples to learn from** — read these settings files when you want to see how something is done in practice:
-    - [`us-nc-guilford`](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-nc-guilford/in/settings.json) — Guilford County, NC
-    - [`us-va-petersburgcity`](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-va-petersburgcity/in/settings.json) — Petersburg City, VA
-    - [`us-pa-philadelphia`](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/data/us-pa-philadelphia/in/settings.json) — Philadelphia, PA
+    - [`us-nc-guilford`](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/resources/examples/us-nc-guilford/settings.json) — Guilford County, NC
+    - [`us-va-petersburgcity`](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/resources/examples/us-va-petersburgcity/settings.json) — Petersburg City, VA

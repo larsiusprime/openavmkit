@@ -34,6 +34,7 @@ import openavmkit.cleaning
 from dotenv import load_dotenv, find_dotenv
 
 from openavmkit.cleaning import clean_valid_sales, filter_invalid_sales
+from openavmkit import examples
 from openavmkit.cloud import cloud
 from openavmkit.data import (
     load_dataframe,
@@ -1454,11 +1455,39 @@ def write_parquet(df: pd.DataFrame, path: str):
     openavmkit.data.write_parquet(df, path)
 
 
+def list_examples() -> list[str]:
+    """The example localities that `get_example` can download.
+
+    Returns
+    -------
+    list[str]
+        Their slugs, such as "us-nc-guilford"
+    """
+    return examples.list_examples()
+
+
+def get_example(locality: str, verbose: bool = False) -> None:
+    """Put an example locality's settings and data in its input folder. No account is needed.
+
+    Files that are already there are not downloaded again, and a file you changed is never replaced: delete it to get the
+    original back.
+
+    Parameters
+    ----------
+    locality : str
+        The example's slug: one of `list_examples`
+    verbose : bool, optional
+        If True, prints each file. Defaults to False.
+    """
+    examples.get_example(locality, "in", verbose=verbose)
+
+
 def cloud_sync(
     locality: str,
     verbose: bool = False,
     dry_run: bool = False,
     ignore_paths: list = None,
+    keep_mine: bool = False,
 ) -> None:
     """
     Synchronize local files to cloud storage.
@@ -1475,6 +1504,9 @@ def cloud_sync(
         If True, simulates the sync without performing any changes. Defaults to False.
     ignore_paths : list, optional
         List of file paths or patterns to ignore during sync. Defaults to None.
+    keep_mine : bool, optional
+        A file changed both here and on the cloud since the last sync is left alone, and named. If True, yours is uploaded
+        and replaces the cloud's. Needs write access. Defaults to False.
     """
     
     cloud_settings = cloud.load_cloud_settings()
@@ -1503,6 +1535,7 @@ def cloud_sync(
         dry_run=dry_run,
         verbose=verbose,
         ignore_paths=ignore_paths,
+        keep_mine=keep_mine,
     )
 
 
