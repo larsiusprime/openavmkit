@@ -1,6 +1,6 @@
 {
- "version": "2027-01.2",
- "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-nc-guilford/2027-01.2",
+ "version": "2027-01.3",
+ "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-nc-guilford/2027-01.3",
  "credit": "Data from Guilford County, NC, its cities and the state, and © OpenStreetMap contributors (ODbL). Owner details are left out.",
  "streets_version": 3,
  "files": {
@@ -83,6 +83,10 @@
   "geo/school_district.parquet": {
    "bytes": 64369,
    "sha256": "3b271a56b7d097ffb0f71d2ded5a13845464b7a78ddeba08841e1ac6bfcdab54"
+  },
+  "geo/streams.parquet": {
+   "bytes": 503329,
+   "sha256": "d9284bd49da3aa7f36f8b7c790e9ff24852bafa2876e021f6941fec9eb0bfb72"
   },
   "geo/universities.parquet": {
    "bytes": 16725,

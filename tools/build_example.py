@@ -36,7 +36,8 @@ RECIPES = {
             "building.csv", "elevation.csv", "invalid_sales.csv", "noise.csv", "parcels.csv", "ref_zoning.csv", "sale.csv", "slope.csv",
             "geo/airport.parquet", "geo/census_block_groups.parquet", "geo/census_tracts.parquet", "geo/central_business_district.parquet",
             "geo/city.parquet", "geo/colleges.parquet", "geo/custom_neighborhoods.parquet", "geo/golf_courses.parquet", "geo/lakes.parquet",
-            "geo/parcels.parquet", "geo/parks.parquet", "geo/school_district.parquet", "geo/universities.parquet", "geo/zoning.parquet",
+            "geo/parcels.parquet", "geo/parks.parquet", "geo/school_district.parquet", "geo/streams.parquet", "geo/universities.parquet",
+            "geo/zoning.parquet",
             "osm/streets.parquet", "osm/streets.signature.json",
         ],
         # owners, county staff, and legal descriptions, where some plats are named after their owner
