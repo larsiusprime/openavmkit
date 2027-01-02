@@ -308,6 +308,58 @@ def test_dupes_default_geometry_prefers_key():
 	assert dupes["subset"] == ["key"]
 	assert len(_handle_duplicated_rows(df, dupes)) == 4
 
+def _flood_zones():
+	# 7 polygons in 3 zones; the last is an exact copy of the one before it
+	import geopandas as gpd
+	from shapely.geometry import box
+
+	return gpd.GeoDataFrame(
+		{"flood_zone": ["A", "A", "X", "X", "X", "AE", "AE"]},
+		geometry=[box(i, 0, i + 1, 1) for i in (0, 1, 2, 3, 4, 5, 5)],
+		crs="EPSG:4326",
+	)
+
+
+def test_dupes_default_overlay_layer_drops_only_exact_copies(recwarn):
+	# Regression: with no `dupes` setting and no key, a layer was de-duped on its first column,
+	# so flood zones kept one polygon per zone and most parcels fell outside all of them.
+	from openavmkit.utilities.settings import get_dupes
+
+	df = _flood_zones()
+	got = _handle_duplicated_rows(df, get_dupes({}, df, is_geometry=True))
+	assert got["flood_zone"].tolist() == ["A", "A", "X", "X", "X", "AE"]
+	assert got.crs == df.crs
+	assert not [w for w in recwarn if "dupes" in str(w.message)]
+
+
+def test_dupes_default_overlay_layer_compares_every_column():
+	# Two layers' worth of shapes in one place, or one zone in two places, aren't copies
+	from openavmkit.utilities.settings import get_dupes
+
+	df = _flood_zones()
+	df["tags"] = [["a"], ["a"], [], [], [], ["b"], ["c"]]  # lists can't be hashed
+	assert len(_handle_duplicated_rows(df, get_dupes({}, df, is_geometry=True))) == 7
+
+
+def test_dupes_auto_overlay_layer_warns_how_many_shapes_it_drops():
+	# An explicit "auto" still keeps one shape per value of the first column, but says so
+	import pytest
+	from openavmkit.utilities.settings import get_dupes
+
+	df = _flood_zones()
+	with pytest.warns(UserWarning, match="4 of 7"):
+		dupes = get_dupes({"dupes": "auto"}, df, is_geometry=True)
+	assert len(_handle_duplicated_rows(df, dupes)) == 3
+
+
+def test_dupes_auto_overlay_layer_is_quiet_when_nothing_is_lost(recwarn):
+	from openavmkit.utilities.settings import get_dupes
+
+	df = _flood_zones().iloc[[0, 2, 5]]
+	get_dupes({"dupes": "auto"}, df, is_geometry=True)
+	assert not [w for w in recwarn if "dupes" in str(w.message)]
+
+
 def test_ref_table():
 	print("")
 
