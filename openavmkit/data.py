@@ -5352,11 +5352,23 @@ def _merge_dict_of_dfs(
     # Reconcile conflicts
     for base_field in s_reconcile:
         df_ids = s_reconcile[base_field]
-        if base_field not in all_cols:
+        # The rules are shared by the universe merge and the sales merge, so one meant for the other merge is
+        # skipped here. A name that matches nothing that was loaded is a mistake in the settings.
+        if not any(base_field in df.columns for df in dataframes.values()):
             raise ValueError(
                 f"Reconciliation field '{base_field}' not found in any of the dataframes."
             )
+        unknown = [df_id for df_id in df_ids if df_id not in dataframes]
+        if unknown:
+            raise ValueError(
+                f"Reconciliation rule for '{base_field}' names dataframes that were not loaded: {unknown}"
+            )
+        if base_field not in all_cols:
+            continue
+        # Only a dataframe whose copy of the field was renamed has a column to fill from: not one outside this
+        # merge, one without the field, or the first one, which keeps the field's own name.
         child_fields = [f"{base_field}_{df_id}" for df_id in df_ids]
+        child_fields = [field for field in child_fields if field in conflicts.get(base_field, [])]
         if base_field in conflicts:
             old_child_fields = conflicts[base_field]
             old_child_fields = [
