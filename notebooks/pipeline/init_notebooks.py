@@ -33,3 +33,16 @@ def check_for_different_locality(locality: str):
         return new_locality
     else:
         return locality
+
+
+def check_for_different_data_source(data_source: str | None):
+    """
+    Checks the "DATA_SOURCE" environmental variable to see if it's set. Returns it if it is, otherwise returns the passed in one.
+    """
+    new_data_source = os.getenv("DATA_SOURCE")
+
+    if new_data_source:
+        print("Found new data source: " + new_data_source)
+        return new_data_source
+    else:
+        return data_source

@@ -46,7 +46,7 @@ def fancy_format(num: float | int) -> str:
 
     Notes
     -----
-    - Renders infinity as ∞
+    - Renders infinity as "inf", which every console can print
     - Renders any null, nan, or similar values as "N/A"
     - Shows decimals for small numbers
     - Shows large numbers with suffixes (K for thousand, M for million, etc)
@@ -58,13 +58,7 @@ def fancy_format(num: float | int) -> str:
         return str(num) + "-->?(type=" + str(type(num)) + ")"
 
     if np.isinf(num):
-        return "∞" if num > 0 else "-∞"
-
-    if np.isinf(num):
-        if num > 0:
-            return " ∞"
-        else:
-            return "-∞"
+        return "inf" if num > 0 else "-inf"
     if pd.isna(num):
         return "N/A"
     if num == 0:

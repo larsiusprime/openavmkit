@@ -1482,60 +1482,108 @@ def get_example(locality: str, verbose: bool = False) -> None:
     examples.get_example(locality, "in", verbose=verbose)
 
 
+DATA_SOURCES = {
+    "example": "one of our public examples. It is downloaded, and nothing is ever uploaded",
+    "my_cloud": "your own cloud storage, named in the locality's cloud.json. It is synced with your input folder",
+    "local": "the files already in your input folder. Nothing is downloaded or uploaded",
+}
+
+
+def get_data(locality: str, data_source: str, verbose: bool = False) -> None:
+    """Get the locality's input data from the place you say, and only from there.
+
+    Parameters
+    ----------
+    locality : str
+        The locality slug (e.g., "us-nc-guilford"). What it is never decides where the data comes from.
+    data_source : str
+        - "example": one of our public examples (see `list_examples`). It is downloaded, and nothing is ever uploaded.
+        - "my_cloud": your own cloud storage, named in the locality's cloud.json. See `cloud_sync`.
+        - "local": the files already in your input folder. Nothing is downloaded or uploaded.
+    verbose : bool, optional
+        If True, prints more. Defaults to False.
+    """
+    if data_source not in DATA_SOURCES:
+        said = f"'{data_source}' isn't a data source" if data_source else "Say where the data comes from"
+        raise ValueError(f"{said}. Set data_source to one of:\n" + "\n".join(f'  "{k}": {v}' for k, v in DATA_SOURCES.items()))
+
+    has_cloud = os.path.exists("cloud.json")
+    here = f"data/{locality}"
+    if data_source == "example":
+        if locality not in examples.list_examples():
+            raise ValueError(
+                f'data_source is "example", but \'{locality}\' isn\'t one. The examples are: {", ".join(examples.list_examples())}. '
+                'For your own data, use "my_cloud" or "local"'
+            )
+        if has_cloud:
+            raise ValueError(
+                f'data_source is "example", but {here} has a cloud.json, so it might hold your own work. If it does, use "my_cloud". '
+                "If you made the cloud.json to get the example from localities-public, as earlier versions needed, delete it"
+            )
+        print(f"Data source: the public example {locality}, read only. Nothing will be uploaded.")
+        get_example(locality, verbose=verbose)
+    elif data_source == "my_cloud":
+        if not has_cloud:
+            raise FileNotFoundError(
+                f'data_source is "my_cloud", but {here} has no cloud.json to say which cloud. See "Your own cloud storage" in '
+                'getting_started.md. For one of our examples, use "example"; for files you already have, use "local"'
+            )
+        print(f"Data source: your own cloud storage, from {here}/cloud.json.")
+        cloud_sync(locality, verbose=verbose)
+    else:
+        print(f"Data source: the files in {here}/in. Nothing will be downloaded or uploaded.")
+        if not os.path.exists("in/settings.json"):
+            raise FileNotFoundError(f'data_source is "local", but {here}/in has no settings.json. Put your files there first')
+
+
 def cloud_sync(
     locality: str,
     verbose: bool = False,
     dry_run: bool = False,
     ignore_paths: list = None,
-    keep_mine: bool = False,
+    keep_mine: bool | list[str] = False,
+    keep_cloud: bool | list[str] = False,
 ) -> None:
     """
-    Synchronize local files to cloud storage.
+    Synchronize the input folder with your own cloud storage, named in the locality's cloud.json.
 
-    This function initializes the cloud service and syncs files for the given locality.
+    A file changed in one place since the last sync is copied to the other. If the two copies of any file differ and it isn't
+    clear which to keep, it stops before copying anything, and names them. What it is going to do is printed first.
 
     Parameters
     ----------
     locality : str
         The locality identifier used to form remote paths.
     verbose : bool, optional
-        If True, prints detailed log messages. Defaults to False.
+        If True, prints detailed log messages during synchronization. Defaults to False.
     dry_run : bool, optional
-        If True, simulates the sync without performing any changes. Defaults to False.
+        If True, only prints what it would do. Defaults to False.
     ignore_paths : list, optional
         List of file paths or patterns to ignore during sync. Defaults to None.
-    keep_mine : bool, optional
-        A file changed both here and on the cloud since the last sync is left alone, and named. If True, yours is uploaded
-        and replaces the cloud's. Needs write access. Defaults to False.
+    keep_mine : bool | list[str], optional
+        Files in conflict for which to keep your copy, such as ``["settings.json"]``, or True for all. With write access it
+        replaces the cloud's. Defaults to False.
+    keep_cloud : bool | list[str], optional
+        Files in conflict for which to take the cloud's copy, or True for all. Yours is backed up first. Defaults to False.
     """
-    
     cloud_settings = cloud.load_cloud_settings()
-    
     if cloud_settings is None:
-        warnings.warn("No cloud.json file found, cannot initialize cloud service.")
-        return
+        raise FileNotFoundError(f"There is no cloud.json in {os.getcwd()}, so there is no cloud to sync with.")
+    if not cloud_settings.get("enabled", True):
+        raise ValueError('cloud.json has "enabled": false. To work without the cloud, set data_source to "local"')
 
     cloud_service = cloud.init(verbose, cloud_settings=cloud_settings)
-    if cloud_service is None:
-        print("Cloud service not initialized, skipping...")
-        return
-
-    if ignore_paths is None:
-        ignore_paths = []
-    extra_ignore = cloud_settings.get("ignore_paths", [])
-    ignore_paths = ignore_paths + extra_ignore + ["cloud.json"]
-
-    print(f"ignore_paths = {ignore_paths}")
-
-    remote_path = locality.replace("-", "/") + "/"
+    # the example's own record isn't data: it says what get_example put on this computer
+    ignore_paths = (ignore_paths or []) + cloud_settings.get("ignore_paths", []) + ["cloud.json", examples._RECORD]
     cloud_service.sync_files(
         locality,
         "in",
-        remote_path,
+        locality.replace("-", "/") + "/",
         dry_run=dry_run,
         verbose=verbose,
         ignore_paths=ignore_paths,
         keep_mine=keep_mine,
+        keep_cloud=keep_cloud,
     )
 
 

@@ -121,11 +121,12 @@ A `dupes` value goes alongside `filename` and `load`:
 }
 ```
 
-It can take three forms:
+It can take these forms:
 
 | Value | Meaning |
 | --- | --- |
-| `"auto"` (or omitted for geometry) | OpenAVMKit picks the first usable key column (`key_sale`, then `key`, `key2`, `key3`) for non-geometry data, or the first non-`geometry` column for shapefiles. Sorts ascending by that column and drops later duplicates. |
+| `"auto"` | OpenAVMKit picks the first usable key column: `key_sale`, then `key`, `key2`, `key3` for non-geometry data, or `key`, `key2`, `key3` for geometry. Without one it uses the first column (the first besides `geometry`). Sorts ascending by that column and drops later duplicates. On a geometry layer with no key, such as flood zones or zoning, that keeps **one shape per value** of the first column, and warns how many it drops. |
+| Omitted, for geometry | With a key column, the same as `"auto"`. Without one, only exact copies (every column and the shape itself) are dropped. |
 | `"allow"` | Pass-through. No dedupe, no aggregation. Use when downstream code is supposed to see the duplicates (rare). |
 | Object | Custom dedupe rule, with optional aggregation. Detailed below. |
 
@@ -1324,6 +1325,7 @@ Post-merge reconciliation rules. After sales and universe data are merged, these
 - **Default** — empty dict `{}`
 - **Source** — `_merge_dict_of_dfs` in [openavmkit/data.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/data.py)
 - **When to use** — your sales and universe both carry overlapping fields and you need deterministic precedence rules.
+- **Which merges it applies to** — both the universe merge and the sales merge. A rule is skipped in a merge that doesn't have its field or its dataframes. A field or dataframe that wasn't loaded at all is an error.
 
 ### 5.3 `data.process.invalid_sales.enabled`
 

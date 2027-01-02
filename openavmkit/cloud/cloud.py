@@ -1,5 +1,4 @@
 import os
-import warnings
 import json
 
 from openavmkit.cloud.base import CloudService, CloudType, CloudAccess, CloudCredentials
@@ -52,7 +51,7 @@ def load_cloud_settings(
 def init(
     verbose: bool, 
     cloud_settings: dict
-) -> CloudService | None:
+) -> CloudService:
     """Creates a CloudService object based on user settings.
 
     Attributes
@@ -60,90 +59,38 @@ def init(
     verbose : bool
         Whether to print verbose output.
     cloud_settings : dict
-        Cloud settings dictionary
+        Cloud settings dictionary: the contents of cloud.json
 
     Returns
     -------
     Initialized CloudService object
     """
-        
-    enabled = cloud_settings.get("enabled", True)
-    if not enabled:
-        print("Cloud service disabled, skipping...")
-        return None
-
-    if cloud_settings is None:
-        print("No cloud settings found, cannot initialize cloud...")
-        return None
+    if not cloud_settings:
+        raise ValueError("No cloud settings found. Is cloud.json empty?")
 
     cloud_type = cloud_settings.get("type", None)
     if cloud_type is None:
-        print("Missing 'type' in cloud settings, cannot initialize cloud...")
-        return
-    
+        raise ValueError("cloud.json doesn't say what kind of cloud it is. Add \"type\": \"azure\", \"huggingface\" or \"sftp\"")
     cloud_type = cloud_type.lower()
-    cloud_access = _get_cloud_access(cloud_type)
-    if cloud_access is not None:
-        cloud_access = cloud_access.lower()
 
-    if cloud_settings is not None:
-        illegal_values = [
-            "hf_token",
-            "azure_storage_connection_string",
-            "sftp_password",
-            "sftp_username",
-        ]
-        for key in illegal_values:
-            if key.lower() in cloud_settings:
-                raise ValueError(
-                    f"Sensitive credentials '{key}' should never be stored in your settings file! They should ONLY be in your local .env file!"
-                )
-        warn_values = [
-            "azure_access"
-            "hf_access",
-            "sftp_access",
-        ]
-        for key in warn_values:
-            if key.lower() in cloud_settings:
-                warnings.warn(f"Field '{key}' should be stored in your .env file, not in your cloud.json. The version in cloud.json will be ignored.")
-    
-    anonymous_access_allowed = False
-    
-    if cloud_type == "azure":
-        anonymous_access_allowed = True
-        # Add other conditions for anonymous access being allowed here
-    
-    if anonymous_access_allowed:
-        if cloud_access is None:
-            cloud_access = "read_only"
-            if verbose:
-                print(f"Cloud access was None, defaulting to 'read_only'...")
-        elif cloud_access == "read_write":
-            anonymous_access_allowed = False
-    
-    if verbose:
-        print(
-            f"Initializing cloud service of type '{cloud_type}' with access '{cloud_access}'..."
-        )
-    if cloud_access is None:
-        cloud_access_key = _get_cloud_access_key(cloud_type)
-        raise ValueError(
-            f"Missing '{cloud_access_key}' in environment. Have you created your .env file and properly filled it out?"
-        )
-    
-    if anonymous_access_allowed:
-        try:
-            credentials = _get_creds_from_env(cloud_type)
-        except ValueError as e:
-            credentials = None
-    else:
-        credentials = _get_creds_from_env(cloud_type)
+    for key in cloud_settings:
+        if key.lower() in ("hf_token", "azure_storage_connection_string", "sftp_password", "sftp_username"):
+            raise ValueError(
+                f"Sensitive credentials '{key}' should never be stored in your settings file! They should ONLY be in your local .env file!"
+            )
 
+    cloud_access = _get_cloud_access(cloud_type, cloud_settings)
     try:
-        cloud_service = _init_service(cloud_type, cloud_access, credentials, cloud_settings)
-    except ValueError as e:
-        print(f"Error initializing cloud! Error = {e}")
-        return None
+        credentials = _get_creds_from_env(cloud_type)
+    except ValueError:
+        # Azure can be read without logging in
+        if cloud_type != "azure" or cloud_access != "read_only":
+            raise
+        credentials = None
+
+    if verbose:
+        print(f"Initializing cloud service of type '{cloud_type}' with access '{cloud_access}'...")
+    cloud_service = _init_service(cloud_type, cloud_access, credentials, cloud_settings)
     cloud_service.verbose = verbose
     return cloud_service
 
@@ -166,13 +113,24 @@ def _get_cloud_access_key(cloud_type):
     return key
 
 
-def _get_cloud_access(cloud_type):
-    key = _get_cloud_access_key(cloud_type)
-    if key != "":
-        value = os.getenv(key)
-        return value
-    else:
-        raise ValueError(f"Unsupported cloud type: {cloud_type}")
+def _get_cloud_access(cloud_type: str, cloud_settings: dict) -> CloudAccess:
+    """What this locality's cloud.json allows. The .env file covers every locality, so it can't grant write access."""
+    env_key = _get_cloud_access_key(cloud_type)
+    env = (os.getenv(env_key) or "").lower()
+    access = str(cloud_settings.get("access") or "").lower()
+    if access not in ("read_only", "read_write"):
+        raise ValueError(
+            "cloud.json has to say what this locality may do with the cloud. Add one of these to it:\n"
+            '  "access": "read_only"    only download\n'
+            '  "access": "read_write"   download, and upload your changes'
+            + (f"\nIt used to come from {env_key} in your .env file, which says {env}." if env else "")
+        )
+    if access == "read_write" and env == "read_only":
+        raise ValueError(
+            f"cloud.json says read_write, but {env_key} in your .env file says read_only. If you mean to upload, remove {env_key} "
+            "from .env: it isn't needed any more"
+        )
+    return access
 
 
 def _get_creds_from_env(cloud_type: str) -> CloudCredentials:
@@ -195,7 +153,6 @@ def _init_service(
     credentials: CloudCredentials,
     cloud_settings: dict
 ) -> CloudService:
-    print(f"_init_service('{cloud_type}', '{cloud_access}')")
     if cloud_type == "azure":
         return _backend(cloud_type).init_service_azure(credentials, cloud_access, cloud_settings)
     elif cloud_type == "huggingface":
