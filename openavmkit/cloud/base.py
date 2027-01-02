@@ -5,8 +5,7 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import datetime
 from typing import Literal
 
 CloudType = Literal[
@@ -154,13 +153,15 @@ class CloudService:
         dry_run: bool = False,
         verbose: bool = False,
         ignore_paths: list[str] = None,
-        keep_mine: bool = False,
+        keep_mine: bool | list[str] = False,
+        keep_cloud: bool | list[str] = False,
     ):
         """Synchronize files between your local computer and the cloud storage service.
 
-        What each file was when it was last synced with this cloud is recorded beside ``local_folder``. A file changed on one side only is
-        copied to the other. A file changed on both sides is left alone, and named, unless ``keep_mine`` is True. A file with no
-        record yet goes by which side is newer, and the local copy is backed up before it is replaced.
+        What each file was when it was last synced with this cloud is recorded beside ``local_folder``. A file that is only on
+        one side, or was changed on one side only, is copied to the other. If any file was changed on both sides, or the two
+        copies differ and were never synced, nothing is copied at all: it raises `SyncConflict`, which names them, until you
+        say which copy to keep. Dates are never used to decide. What it is going to do is printed before it does it.
 
         Parameters
         ----------
@@ -173,285 +174,173 @@ class CloudService:
         dry_run : bool
             Prints all the operations that would have run, but does not actually execute them
         verbose : bool, optional
-            Whether to print verbose output. Default is False.
+            Whether to also print the files that need nothing. Default is False.
         ignore_paths : list[str], optional
             List of paths that should NOT be synchronized. Anything within a matching directory will be skipped over.
-        keep_mine : bool, optional
-            Whether to upload the local copy of a file that was changed on both sides, replacing the cloud's. Needs write
-            access. Default is False.
+        keep_mine : bool | list[str], optional
+            Files in conflict for which to keep the local copy, such as ``["settings.json"]``, or True for all of them. With
+            write access it replaces the cloud's. Default is False.
+        keep_cloud : bool | list[str], optional
+            Files in conflict for which to take the cloud's copy, or True for all of them. The local one is saved in
+            ``cloud_sync_backups`` first. Default is False.
         """
+        if keep_mine is True and keep_cloud is True:
+            raise ValueError("keep_mine and keep_cloud can't both be True: name the files for at least one of them")
+        folder = _fix_path_slashes(remote_folder).rstrip("/") + "/"
         record = _SyncRecord(local_folder, self.place())
-        conflicts = []
-        uploaded = {}
+        remote = self._remote_files(folder, ignore_paths)
+        local = _local_files(local_folder, folder, ignore_paths)
 
-        # Build a dictionary of remote files: {relative_path: file}
-        remote_files = {}
-        if verbose:
-            print(
-                f'Syncing files from local="{local_folder}" to remote="{remote_folder}"...'
-            )
-        for file in self.list_files(remote_folder):
-            remote_files[_fix_path_slashes(file.name)] = file
+        def changed(name):
+            """Whether each side changed since the last sync. Without a record, both might have."""
+            if not record.knows(name):
+                return True, True
+            return record.local_changed(name, local[name]), record.remote_changed(remote[name])
 
-        # Build a dictionary of local files relative to the local folder.
-        local_files = []
-        remote_file_map = {}
-        for root, dirs, files in os.walk(local_folder):
-            for file in files:
-                # Compute the relative path with respect to the given local folder.
-                rel_path = _fix_path_slashes(
-                    os.path.relpath(os.path.join(root, file), local_folder)
-                )
-                loc_bits = locality.split("-")
-                loc_path = os.path.join("", *loc_bits)
-                remote_file_path = os.path.join(loc_path, rel_path)
-                local_file_path = os.path.join(root, file)
-                remote_file_path = _fix_path_slashes(remote_file_path)
-                local_file_path = _fix_path_slashes(local_file_path)
+        both = {n: changed(n) for n in remote if n in local}
+        # Two copies that might differ, but have the same size, are often the same file
+        alike = [n for n, c in both.items() if c == (True, True) and os.path.getsize(local[n]) == remote[n].size]
+        if alike:
+            size = sum(remote[n].size for n in alike)
+            print(f"Comparing {len(alike)} files with the cloud's ({size / 1e6:,.1f} MB)...")
+        same = {n for n in alike if self._same_contents(remote[n], local[n], local_folder)}
 
-                # Check if this file should be ignored
-                should_ignore = _should_ignore(
-                    rel_path, remote_file_path, ignore_paths, verbose=verbose
-                )
-
-                if should_ignore:
-                    continue
-
-                entry = {"remote": remote_file_path, "local": local_file_path}
-                local_files.append(entry)
-                remote_file_map[remote_file_path] = entry
-            for dir in dirs:
-                rel_path = _fix_path_slashes(
-                    os.path.relpath(os.path.join(root, dir), local_folder)
-                )
-                loc_bits = locality.split("-")
-                loc_path = os.path.join("", *loc_bits)
-                remote_file_path = os.path.join(loc_path, rel_path)
-                remote_file_path = _fix_path_slashes(remote_file_path)
-
-                # Check if this directory should be ignored
-                should_ignore = False
-                if ignore_paths:
-                    for ignore_path in ignore_paths:
-                        if ignore_path in rel_path or ignore_path in remote_file_path:
-                            if verbose:
-                                print(
-                                    f"Ignoring directory '{rel_path}' because it matches ignore pattern '{ignore_path}'"
-                                )
-                            should_ignore = True
-                            break
-
-                if should_ignore:
-                    continue
-
-                entry = {"remote": remote_file_path, "local": os.path.join(root, dir)}
-                local_files.append(entry)
-                remote_file_map[remote_file_path] = entry
-
-        for key in remote_file_map:
-            print(key)
-
-        # Process files that exist remotely:
-        for rel_path, file in remote_files.items():
-            # Check if this remote file should be ignored
-            should_ignore = False
-            if ignore_paths:
-                for ignore_path in ignore_paths:
-                    if ignore_path in rel_path:
-                        if verbose:
-                            print(
-                                f"Ignoring remote file '{rel_path}' because it matches ignore pattern '{ignore_path}'"
-                            )
-                        should_ignore = True
-                        break
-
-            if should_ignore:
-                continue
-
-            local_file_exists = False
-
-            if rel_path in remote_file_map:
-                local_file_path = remote_file_map[rel_path]["local"]
-                local_file_exists = os.path.exists(local_file_path)
+        # Work out everything first, so that it can be shown, and so that a conflict stops it before anything is copied
+        uploads, downloads, backups, accepted, unchanged, conflicts = [], [], set(), [], [], []
+        for name in sorted(remote.keys() | local.keys()):
+            short = name[len(folder):]
+            if name not in local:
+                downloads.append(name)
+            elif name not in remote:
+                (uploads if self.write else unchanged).append(name)
+            elif name in same:
+                unchanged.append(name)
             else:
-                # Construct the local file path properly
-                # First, check if the remote_folder is a prefix of the rel_path
-                if rel_path.startswith(remote_folder):
-                    # Remove the remote_folder prefix and any leading slash
-                    path_without_prefix = rel_path[len(remote_folder) :].lstrip("/")
-                    local_file_path = _fix_path_slashes(
-                        os.path.join(local_folder, path_without_prefix)
-                    )
+                mine, theirs = both[name]
+                if mine and theirs:
+                    if _listed(short, keep_mine) and _listed(short, keep_cloud):
+                        if keep_mine is not True and keep_cloud is not True:
+                            raise ValueError(f"'{short}' is in both keep_mine and keep_cloud")
+                        mine_wins = keep_cloud is True  # the one that names it goes before the one for all the rest
+                    elif _listed(short, keep_mine) or _listed(short, keep_cloud):
+                        mine_wins = _listed(short, keep_mine)
+                    else:
+                        conflicts.append(short)
+                        continue
+                    if not mine_wins:
+                        downloads.append(name)
+                        backups.add(name)
+                    elif self.write:
+                        uploads.append(name)
+                    else:
+                        accepted.append(name)
+                elif mine:
+                    (uploads if self.write else unchanged).append(name)
+                elif theirs:
+                    downloads.append(name)
                 else:
-                    # If remote_folder is not a prefix, just join the paths
-                    local_file_path = _fix_path_slashes(
-                        os.path.join(local_folder, rel_path)
-                    )
+                    unchanged.append(name)
 
-            if not local_file_exists:
-                if local_file_path is not None:
-                    # Create the local directory if it doesn't exist.
-                    if not os.path.exists(os.path.dirname(local_file_path)):
-                        os.makedirs(os.path.dirname(local_file_path), exist_ok=True)
-                    # If the file IS just a directory, then we're done.
-                    if os.path.isdir(local_file_path):
-                        continue
+        def count(n, what):
+            return f"{n} {what}{'' if n == 1 else 's'}"
 
-                    # Check if this file should be ignored before downloading
-                    should_ignore = False
-                    if ignore_paths:
-                        for ignore_path in ignore_paths:
-                            if (
-                                ignore_path in rel_path
-                                or ignore_path in local_file_path
-                            ):
-                                if verbose:
-                                    print(
-                                        f"Ignoring download of '{rel_path}' because it matches ignore pattern '{ignore_path}'"
-                                    )
-                                should_ignore = True
-                                break
-
-                    if should_ignore:
-                        continue
-
-                # File exists in remote only: download it
-                if verbose:
-                    print(
-                        f"Local file '{local_file_path}' missing for remote file '{rel_path}'. Downloading..."
-                    )
-                _print_download(file.name, local_file_path)
-                if not dry_run:
-                    self._download_whole(file, local_file_path, local_folder)
-                    record.synced(file, local_file_path)
-            else:
-                if os.path.isdir(local_file_path):
-                    continue
-
-                # Both sides exist, and we know what they were when last synced: see which side changed.
-                if record.knows(rel_path):
-                    remote_changed = record.remote_changed(file)
-                    local_changed = record.local_changed(rel_path, local_file_path)
-                    if local_changed and remote_changed and not (keep_mine and self.write):
-                        conflicts.append(local_file_path)
-                    elif local_changed:
-                        if self.write:
-                            _print_upload(file.name, local_file_path)
-                            if not dry_run:
-                                record.forget(rel_path)
-                                self.upload_file(file.name, local_file_path)
-                                uploaded[rel_path] = local_file_path
-                        elif verbose:
-                            print(f"{rel_path}: You changed this file. Keeping yours.")
-                    elif remote_changed:
-                        _print_download(file.name, local_file_path)
-                        if not dry_run:
-                            self._download_whole(file, local_file_path, local_folder, backup=record.assumed(rel_path))
-                            record.synced(file, local_file_path)
-                    elif verbose:
-                        print(f"{rel_path}: Files are in sync. No action needed.")
-                    continue
-
-                # No record of it: compare file size and last modified timestamp.
-                local_size = os.path.getsize(local_file_path)
-                remote_size = file.size
-
-                local_mod_time_utc = _get_local_file_mod_time_utc(local_file_path)
-                remote_mod_time_utc = file.last_modified_utc
-
-                TIME_TOLERANCE = timedelta(days=1)
-                size_delta = abs(local_size - remote_size)
-                time_delta = abs(remote_mod_time_utc - local_mod_time_utc)
-
-                # If both the size and modification time are nearly identical, assume they are in sync, and record it: otherwise
-                # later edits on both sides would still go by the newer date.
-                if size_delta == 0 and time_delta <= TIME_TOLERANCE:
-                    if not dry_run:
-                        record.synced(file, local_file_path, assumed=True)
-                    if verbose:
-                        print(f"{rel_path}: Files are in sync. No action needed.")
-                    continue
-
-                if verbose:
-                    print(f"\nConflict for '{rel_path}':")
-                    print(
-                        f"-->Local  - size: {local_size:10,.0f} bytes, modified: {local_mod_time_utc}"
-                    )
-                    print(
-                        f"-->Remote - size: {remote_size:10,.0f} bytes, modified: {remote_mod_time_utc}"
-                    )
-                    print(f"-->Size delta: {size_delta:10,.0f} bytes")
-                    print(f"-->Time delta: {time_delta}")
-
-                # Decide which version is more current.
-                if remote_mod_time_utc > local_mod_time_utc:
-                    if verbose:
-                        print("  Remote file is newer. Downloading remote version...")
-                    _print_download(file.name, local_file_path)
-                    if not dry_run:
-                        self._download_whole(file, local_file_path, local_folder, backup=True)
-                        record.synced(file, local_file_path)
-                elif self.write and (local_mod_time_utc > remote_mod_time_utc):
-                    if verbose:
-                        print("  Local file is newer. Uploading local version...")
-                    _print_upload(file.name, local_file_path)
-                    if not dry_run:
-                        self.upload_file(file.name, local_file_path)
-                        uploaded[rel_path] = local_file_path
-
-        # Process files that exist locally but not remotely.
-        for entry in local_files:
-            remote_path = entry["remote"]
-            local_file_path = entry["local"]
-            if os.path.isdir(local_file_path):
-                continue
-
-            if self.write and (remote_path not in remote_files):
-                # File exists in local only: upload it.
-                if verbose:
-                    print(
-                        f"Remote file missing for local file '{local_file_path}'. Uploading..."
-                    )
-                _print_upload(remote_path, local_file_path)
-                if not dry_run:
-                    record.forget(remote_path)
-                    self.upload_file(remote_path, local_file_path)
-                    uploaded[remote_path] = local_file_path
-
-        if uploaded:
-            # The cloud sets an uploaded file's date, so ask for it
-            for file in self.list_files(remote_folder):
-                if file.name in uploaded:
-                    record.synced(file, uploaded[file.name])
-
+        print(
+            f"Cloud: {self.place()}, folder {folder}, {'read and write' if self.write else 'read only'}: "
+            f"{count(len(uploads), 'upload')}, {count(len(downloads), 'download')}, {len(unchanged) + len(accepted)} to leave as they are"
+            + (f", {count(len(conflicts), 'conflict')}" if conflicts else "")
+        )
         if conflicts:
-            print(
-                f"Changed both here and on the cloud since the last sync, so left as they are: {', '.join(conflicts)}. To take the "
-                "cloud's copy, delete yours and sync again."
-                + (" To replace the cloud's with yours, sync with keep_mine=True." if self.write else "")
+            raise SyncConflict(conflicts, self.write)
+        for name in uploads:
+            print(f"  upload    {name[len(folder):]}")
+        for name in downloads:
+            print(f"  download  {name[len(folder):]}" + ("  (yours is backed up first)" if name in backups else ""))
+        if verbose:
+            for name in unchanged + accepted:
+                print(f"  leave     {name[len(folder):]}")
+        if dry_run:
+            print("This was a dry run: nothing was copied.")
+            return
+
+        for name in same:
+            record.synced(remote[name], local[name])
+        for name in accepted:
+            record.accepted(remote[name])
+        for name in downloads:
+            path = _fix_path_slashes(os.path.join(local_folder, name[len(folder):]))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self._download_whole(remote[name], path, local_folder, backup=name in backups)
+            record.synced(remote[name], path)
+        for name in uploads:
+            record.forget(name)
+            self.upload_file(name, local[name])
+        if uploads:
+            # The cloud sets an uploaded file's date, so ask for it
+            for file in self.list_files(folder):
+                if file.name in uploads:
+                    record.synced(file, local[file.name])
+
+    def _remote_files(self, folder: str, ignore_paths: list[str] | None) -> dict[str, CloudFile]:
+        """The files in a folder on the cloud, by their full name there."""
+        files = {f.name: f for f in self.list_files(folder) if f.name.startswith(folder) and f.name != folder}
+        # Some storage lists each folder as an empty file
+        folders = {n[:i] for n in files for i, letter in enumerate(n) if letter == "/"}
+        return {
+            n: f for n, f in files.items()
+            if n not in folders and not n.endswith("/") and not _should_ignore(n[len(folder):], n, ignore_paths)
+        }
+
+    def _same_contents(self, file: CloudFile, local_file_path: str, local_folder: str) -> bool:
+        with tempfile.TemporaryDirectory(prefix=".cloud-sync-", dir=_beside(local_folder)) as folder:
+            return _sha256(self._fetch(file, folder)) == _sha256(local_file_path)
+
+    def _fetch(self, file: CloudFile, folder: str) -> str:
+        """Download a file into a temporary folder, and check that all of it arrived."""
+        part = os.path.join(folder, os.path.basename(file.name))
+        self.download_file(file, part)
+        size = os.path.getsize(part)
+        if size != file.size:
+            raise IOError(
+                f"Download of '{file.name}' was cut off: got {size:,} of {file.size:,} bytes. Your local copy is unchanged; sync again."
             )
+        return part
 
     def _download_whole(self, file: CloudFile, local_file_path: str, local_folder: str, backup: bool = False):
         """Download a file, and put it in place only once all of it has arrived.
 
         A download that fails leaves the local file as it was.
         """
-        beside = os.path.dirname(os.path.realpath(local_folder))
+        beside = _beside(local_folder)
         with tempfile.TemporaryDirectory(prefix=".cloud-sync-", dir=beside) as folder:
-            part = os.path.join(folder, os.path.basename(local_file_path))
-            self.download_file(file, part)
-            size = os.path.getsize(part)
-            if size != file.size:
-                raise IOError(
-                    f"Download of '{file.name}' was cut off: got {size:,} of {file.size:,} bytes. Your local files are unchanged; sync again."
-                )
-            if backup and _sha256(part) != _sha256(local_file_path):
+            part = self._fetch(file, folder)
+            if backup:
                 when = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
                 kept = os.path.join(beside, SYNC_BACKUPS, when, os.path.relpath(local_file_path, local_folder))
                 os.makedirs(os.path.dirname(kept), exist_ok=True)
                 shutil.copy2(local_file_path, kept)
-                print(f"The cloud's '{local_file_path}' is newer. Your copy is saved in '{_fix_path_slashes(kept)}'.")
+                print(f"Your copy of '{local_file_path}' is saved in '{_fix_path_slashes(kept)}'.")
             os.replace(part, local_file_path)
+
+
+class SyncConflict(Exception):
+    """Files differ here and on the cloud, and nothing says which copy to keep. Nothing was copied.
+
+    Attributes
+    ----------
+    files : list[str]
+        The files, by their path inside the locality's input folder
+    """
+
+    def __init__(self, files: list[str], write: bool):
+        self.files = files
+        mine = "replaces the cloud's with yours" if write else "keeps yours; the cloud's stays as it is"
+        super().__init__(
+            "Your copy and the cloud's are different, and both were changed since the last sync or they were never synced. "
+            f"Nothing was copied. The files: {', '.join(files)}.\nSay which copy to keep:\n"
+            f"  cloud_sync(locality, keep_mine={files[:1]})   {mine}\n"
+            f"  cloud_sync(locality, keep_cloud={files[:1]})  takes the cloud's, and saves yours in {SYNC_BACKUPS}/\n"
+            "You can name several files, use both at once, or give True for all of them."
+        )
 
 
 class _SyncRecord:
@@ -469,10 +358,6 @@ class _SyncRecord:
     def knows(self, name: str) -> bool:
         return name in self.files
 
-    def assumed(self, name: str) -> bool:
-        """Whether the two copies were only taken to be the same, from their size and date."""
-        return self.files[name].get("assumed", False)
-
     def remote_changed(self, file: CloudFile) -> bool:
         was = self.files[file.name]
         return [file.last_modified_utc.isoformat(), file.size] != [was["remote_modified"], was["remote_size"]]
@@ -484,7 +369,7 @@ class _SyncRecord:
             return False
         return _sha256(local_file_path) != was["sha256"]
 
-    def synced(self, file: CloudFile, local_file_path: str, assumed: bool = False):
+    def synced(self, file: CloudFile, local_file_path: str):
         stat = os.stat(local_file_path)
         self.files[file.name] = {
             "remote_modified": file.last_modified_utc.isoformat(),
@@ -493,8 +378,14 @@ class _SyncRecord:
             "local_size": stat.st_size,
             "sha256": _sha256(local_file_path),
         }
-        if assumed:
-            self.files[file.name]["assumed"] = True
+        self._save()
+
+    def accepted(self, file: CloudFile):
+        """The cloud's copy was seen, and the local one kept instead, without write access to replace it."""
+        self.files[file.name] = {
+            "remote_modified": file.last_modified_utc.isoformat(), "remote_size": file.size,
+            "local_mtime_ns": None, "local_size": None, "sha256": None,
+        }
         self._save()
 
     def forget(self, name: str):
@@ -513,41 +404,33 @@ def _sha256(path: str) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _should_ignore(rel_path: str, remote_path: str, ignore_paths, *, verbose=False):
-    rel = Path(rel_path).resolve()  # normalise once
-    rem = Path(remote_path).resolve()
+def _local_files(local_folder: str, folder: str, ignore_paths: list[str] | None) -> dict[str, str]:
+    """The files in the local folder, by the name each has (or would have) on the cloud."""
+    found = {}
+    for root, _, files in os.walk(local_folder):
+        for file in files:
+            path = _fix_path_slashes(os.path.join(root, file))
+            rel = _fix_path_slashes(os.path.relpath(path, local_folder))
+            if not _should_ignore(rel, folder + rel, ignore_paths):
+                found[folder + rel] = path
+    return found
 
-    for raw_pat in ignore_paths:
-        pat = raw_pat.strip()  # allow trailing spaces / new‑lines
 
-        # Treat it as a glob pattern first
-        if fnmatch.fnmatch(rel.as_posix(), pat) or fnmatch.fnmatch(rem.as_posix(), pat):
-            if verbose:
-                print(f"Ignoring '{rel_path}' (matched glob '{pat}')")
+def _should_ignore(rel_path: str, remote_path: str, ignore_paths: list[str] | None) -> bool:
+    """Whether a file matches a pattern, is in a folder that does, or has the text anywhere in its path."""
+    for pattern in [p.strip() for p in ignore_paths or []]:
+        if pattern and any(fnmatch.fnmatch(p, pattern) or pattern in p for p in (rel_path, remote_path)):
             return True
-
-        # Then treat it as a literal path / prefix
-        if rel.is_relative_to(pat) or rem.is_relative_to(pat):
-            if verbose:
-                print(f"Ignoring '{rel_path}' (under '{pat}')")
-            return True
-
     return False
 
 
-def _print_download(remote_file: str, local_file: str):
-    print(f"Downloading '{local_file}' <-- '{remote_file}'...")
+def _listed(file: str, keep: bool | list[str]) -> bool:
+    return keep if isinstance(keep, bool) else file in [_fix_path_slashes(k).removeprefix("in/") for k in keep]
 
 
-def _print_upload(remote_file: str, local_file: str):
-    print(f"Uploading '{local_file}' --> '{remote_file}'...")
+def _beside(local_folder: str) -> str:
+    return os.path.dirname(os.path.realpath(local_folder))
 
 
 def _fix_path_slashes(path: str):
     return path.replace("\\", "/")
-
-
-def _get_local_file_mod_time_utc(file_path):
-    """Return the local file's last modified time as a UTC datetime."""
-    timestamp = os.path.getmtime(file_path)
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc)

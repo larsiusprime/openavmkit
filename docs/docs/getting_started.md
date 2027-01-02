@@ -212,16 +212,29 @@ You do NOT need an account or any login credentials, and there is nothing to con
 
 Launch the jupyter environment, and open the first notebook, `01-assemble.ipynb`.
 
-In the second cell, edit it so that it reads `locality = "us-nc-guilford"`
+In the second cell, say which locality you're working on, and where its data comes from:
 
-![](../assets/images/jupyter_04.png)
+```python
+locality = "us-nc-guilford"
+data_source = "example"
+```
 
-This tells the notebook what locality we're using. There are two examples:
+There are two examples:
 
 | Locality | What it's good for | Download |
 | -------- | ------------------ | -------- |
 | `us-nc-guilford` | Guilford County, North Carolina. A whole county, and the one the tutorial follows | about 480 MB |
 | `us-va-petersburgcity` | The City of Petersburg, Virginia. Small, so everything runs faster | about 20 MB |
+
+`data_source` has no default: you always say which of these you mean, and nothing else is used.
+
+| I want to... | `data_source` | What it does |
+| ------------ | ------------- | ------------ |
+| Try one of our examples | `"example"` | Downloads it. Never uploads anything |
+| Work on my own data, kept in my own cloud storage | `"my_cloud"` | Syncs with the cloud named in the locality's `cloud.json`. See [Your own cloud storage](#your-own-cloud-storage) |
+| Work on files that are already on this computer | `"local"` | Downloads and uploads nothing |
+
+The locality's name never decides. If you work for Guilford County, `us-nc-guilford` with `"my_cloud"` is your own data, and the example isn't downloaded.
 
 ### 2. Download the data
 
@@ -231,30 +244,28 @@ Run all the cells from the top, up to and including the one that reads `init_not
 
 Note that the system has created a folder for your locality on your local disk. The exact location will depend on where you installed openavmkit.
 
-Next, run the cell that calls `get_example(locality)`. When it says the example is ready, your `notebooks/pipeline/data/us-nc-guilford/` folder has two folders inside it:
+Next, run the cell that calls `get_data(locality, data_source)`. When it says the example is ready, your `notebooks/pipeline/data/us-nc-guilford/` folder has two folders inside it:
 
 - `in/` --> contains all your input files, including `settings.json`
 - `out/` --> will contain all the output the notebook files generate
-
-The next cell, `cloud_sync`, is for cloud storage of your own. Without a `cloud.json` file it only warns that there isn't one, and you can ignore that.
 
 Now you have everything you need to run the basic notebooks on the test data! From here you should be able to just run the notebooks themselves.
 
 #### Changing an example
 
-You can change anything in `in/`, such as `settings.json`. Each time the `get_example` cell runs:
+You can change anything in `in/`, such as `settings.json`. Each time the `get_data` cell runs with `"example"`:
 
 | Your file | What happens |
 | --------- | ------------ |
 | Missing | It's downloaded |
 | Unchanged since it was downloaded | It's updated, if your version of OpenAVMKit has a newer one |
-| Edited, or there before you first ran `get_example` | It's kept, and the cell names it |
+| Edited, or there before you first downloaded the example | It's kept, and the cell names it |
 | One you added | Nothing |
 
 - To get an original back, delete your copy and run the cell.
 - Settings you edited are not merged with a newer version's. To see what changed, compare yours with [the example's](https://github.com/larsiusprime/openavmkit/tree/master/openavmkit/resources/examples).
-- For a longer project, copy the folder to a new name, such as `us-nc-guilford_mine`, and set `locality` to that. It's no longer an example, so `get_example` isn't run on it.
-- If you set the example up with an earlier version of OpenAVMKit, delete its `cloud.json`, and rename the folder to start afresh with the current data.
+- To make it a project of your own, set `data_source` to `"local"`, or to `"my_cloud"` to keep it in your own cloud storage. The example is then never downloaded over it, or added to it.
+- If you set the example up with an earlier version of OpenAVMKit, delete its `cloud.json`, and rename the folder to start afresh with the current data. `"example"` stops if there is a `cloud.json`, because the folder might hold your own work.
 
 You can switch between localities by editing the name of the locality variable at the top of each notebook. If you do this, be sure to reset and clear the notebook after changing the locality.
 
@@ -267,10 +278,11 @@ get_example("us-va-petersburgcity", "some/folder")
 
 **Once this works**, you've confirmed your install is healthy and you've seen what a successful run looks like end-to-end. Now go to **[Build a jurisdiction from scratch](tutorial.md)** — the real walkthrough for onboarding your own data.
 
-## Advanced cloud settings
+## Your own cloud storage
 
+You can keep a locality's input files in cloud storage that you control, and share them with your colleagues. Set `data_source = "my_cloud"` in the first notebook to use it.
 
-You can use the cloud settings to not just download data from public repositories, but also upload to cloud service containers that you control.
+Install the cloud extra first: `pip install "openavmkit[cloud]"`, or `pip install -e ".[cloud]"` from a clone (the Docker image and `[dev]` already include it).
 
 Three cloud service types are supported currently:
 
@@ -282,7 +294,7 @@ Here is a high level overview of what you must do to connect to your own cloud s
 
 - Create a file to store your login credentials in
 - Add your service-specific credentials to the file
-- Point your `cloud.json` file at the appropriate service and container
+- Point the locality's `cloud.json` file at the appropriate service and container, and say there whether you may upload
 
 
 ### 1. Create your `.env` file
@@ -305,17 +317,14 @@ Here is a short specification of supported key/value pairs in the `.env` file fo
 
 Azure:
 
-`AZURE_ACCESS`: `read_only` or `read_write`  
 `AZURE_STORAGE_CONNECTION_STRING`: a string  
 
 HuggingFace:
 
-`HF_ACCESS`: `read_only` or `read_write`  
 `HF_TOKEN`: a string  
 
 SFTP:
 
-`SFTP_ACCESS`: `read_only` or `read_write`  
 `SFTP_HOSTNAME`: a string  
 `SFTP_PORT`: an integer  
 `SFTP_USERNAME`: a string  
@@ -325,9 +334,20 @@ Save the file and make sure it's located at `notebooks/.env` in your openavmkit 
 
 ### 2. Write your `cloud.json` file
 
+It goes in the locality's folder, such as `notebooks/pipeline/data/us-nc-guilford/cloud.json`. For your own Azure container, say:
+
+```json
+{
+    "type": "azure",
+    "access": "read_write",
+    "azure_storage_container_name": "my-container"
+}
+```
+
 Here is a short specification of the `cloud.json` file:
 
-`"type":` `"azure"`, `"huggingface"`, or `"sftp"`
+`"type":` `"azure"`, `"huggingface"`, or `"sftp"`  
+`"access":` `"read_only"` (only download) or `"read_write"` (download, and upload your changes). Required, and for this locality only
 
 Azure:
 
@@ -349,19 +369,28 @@ Instructions on how to setup up accounts/credentials on these services is beyond
 
 ### 3. Syncing the data
 
-To sync, run the `cloud_sync` cell in the first notebook. It downloads data from your cloud service and, if your access is set to `read_write`, uploads it too.
+Set `data_source = "my_cloud"` and run the `get_data` cell in the first notebook. It first says which cloud it's using, whether it may upload, and every file it will copy. Then:
 
-The synchronization function is very simple:
+| The file | What happens |
+| -------- | ------------ |
+| Is only on the cloud | It's downloaded |
+| Is only on your computer | It's uploaded |
+| Changed on the cloud since the last sync | It's downloaded |
+| Changed on your computer since the last sync | It's uploaded |
+| Changed in both places, or differs and was never synced | **Nothing is copied.** It stops, and names the file |
 
-- Files on your local disk not present on the cloud will be uploaded
-- Files on the cloud not present on your local disk will be downloaded
-- Files you changed since the last sync will be uploaded
-- Files changed on the cloud since the last sync will be downloaded
-- Files changed in both places are left alone, and named. To take the cloud's copy, delete yours and sync again. To replace the cloud's with yours, run `cloud_sync(locality, keep_mine=True)`, which does so for every such file
+With `"access": "read_only"` nothing is uploaded, and your own changes are kept.
 
-With `read_only` access nothing is uploaded, and files you changed are kept.
+When it stops, say which copy to keep, in a new cell. Then run the `get_data` cell again:
 
-What each file was at the last sync is recorded in `.cloud-sync.json`, beside `in/`. A file that isn't in it yet, as in a folder synced by OpenAVMKit 0.8 or earlier, goes by whichever copy is newer. If that's the cloud's and it differs, yours is first saved in `cloud_sync_backups/`. Each cloud you sync a folder with has its own record, so moving to a new one starts the same way.
+```python
+cloud_sync(locality, keep_mine=["settings.json"])   # replaces the cloud's with yours
+cloud_sync(locality, keep_cloud=["settings.json"])  # takes the cloud's, and saves yours in cloud_sync_backups/
+```
+
+You can name several files, or give `True` for all of them. To see what a sync would do without doing it, run `cloud_sync(locality, dry_run=True)`. To work without syncing for now, set `data_source` to `"local"`.
+
+Dates are never used to decide which copy is right. What each file was at the last sync is recorded in `.cloud-sync.json`, beside `in/`, separately for each cloud. In a folder with no record yet, as from OpenAVMKit 0.8 or earlier, files that are the same are recorded, and any that differ are named. Files of the same size are downloaded once to compare them.
 
 A download that is cut off leaves your file as it was. Sync again to get the new one.
 

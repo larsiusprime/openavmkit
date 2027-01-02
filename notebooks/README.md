@@ -12,7 +12,7 @@ This directory contains the Jupyter notebooks that drive an OpenAVMKit workflow.
 
 The pipeline notebooks are designed to be run in order against a single locality. Each notebook starts from the previous notebook's output via the checkpoint system, so you can stop and resume between stages.
 
-Set up a locality folder under `pipeline/data/<slug>/` first — see [The Basics → Creating a new locality](../docs/docs/the_basics.md#creating-a-new-locality).
+Set up a locality folder under `pipeline/data/<slug>/` first — see [The Basics → Creating a new locality](../docs/docs/the_basics.md#creating-a-new-locality). In `01-assemble`, set `data_source` to say where its data comes from: `"example"`, `"my_cloud"` or `"local"`.
 
 ### Run order
 
