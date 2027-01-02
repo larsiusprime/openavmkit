@@ -1175,7 +1175,13 @@ def _calc_shap(
     if isinstance(model, XGBoostModel):
         explainer = _xgboost_shap(model, X_train, background_size=background_size)
     elif isinstance(model, LightGBMModel):
+        # LightGBM's own contributions, the same as in the contribution files. SHAP's own method keeps split points in
+        # single precision, so a row next to one could go down the wrong side and not add up to the prediction.
         explainer = _lightgbm_shap(model, X_train, background_size=background_size)
+        explanation = _shap_explain("lightgbm", explainer, X_to_explain, cat_data=model.cat_data)
+        if model.cat_data is not None:
+            explanation.data = model.cat_data.to_numeric_matrix(X_to_explain)  # categories as codes, to color the points
+        return explanation
     elif isinstance(model, CatBoostModel):
         # Use CatBoost's native (Approximate) SHAP via _shap_explain, the same path the
         # contribution files use. Calling the shap.TreeExplainer directly runs shap's generic
@@ -1218,40 +1224,9 @@ def _lightgbm_shap(
     approximate: bool = True,
     check_additivity: bool = False,
 ) -> shap.TreeExplainer:
-    booster = model.booster
-
-    has_cats = bool(getattr(model, "cat_data", None)) and len(model.cat_data.categorical_cols) > 0
-
-    if has_cats:
-        # SHAP limitation: categorical splits only supported with tree_path_dependent
-        # and *no* background data passed.
-        te = shap.TreeExplainer(
-            booster,
-            feature_perturbation="tree_path_dependent",
-        )
-
-        # Optional: set a background-based expected value for nicer baselines
-        # (SHAP will otherwise use the model's internal baseline).
-        bg_df = X_train.sample(min(background_size, len(X_train)), random_state=0)
-        bg_df = model.cat_data.apply(bg_df)
-        try:
-            preds = booster.predict(bg_df)
-            te.expected_value = preds.mean(axis=0)
-        except Exception:
-            # If prediction fails for some reason, fall back to SHAP's default baseline.
-            pass
-
-        return te
-
-    # No categoricals: interventional + numeric background is fine
-    bg_df = X_train.sample(min(background_size, len(X_train)), random_state=0)
-    bg_arr = bg_df.to_numpy(dtype=np.float64)
-
-    return shap.TreeExplainer(
-        booster,
-        data=bg_arr,
-        feature_perturbation="interventional",
-    )
+    # With no background data, so that SHAP uses LightGBM's own contributions. X_train and background_size are only there
+    # to match the other engines.
+    return shap.TreeExplainer(model.booster, feature_perturbation="tree_path_dependent")
 
 
 def _catboost_shap(
