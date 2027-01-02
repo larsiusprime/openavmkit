@@ -29,6 +29,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Three crashes on rough data and settings:**
+  - One sale dated in the 1700s stopped the run with an `OverflowError` when sale ages were worked out.
+  - An empty `data.process.merge.sales` or `data.process.merge.universe` failed with `'NoneType' object has no attribute 'columns'`. The error now names the setting.
+  - Printing a table with an infinite value, or a duplicate-column warning, failed with a `UnicodeEncodeError` on Windows consoles that don't use UTF-8. Infinity is now written `inf`, not `∞`.
 - **A `data.process.reconcile` rule no longer stops a merge it isn't meant for.** The rules are shared by the universe merge and the sales merge, and a rule for a field or dataframe that only one of them has failed in the other, with "not found in any of the dataframes" or a `KeyError`. It's now skipped there. A rule can also name the dataframe that comes first. A field or dataframe that was never loaded is still an error.
 - **SHAP charts no longer fail on LightGBM models with no categories.** `03-model` could stop with `ExplainerError: Additivity check failed`, as it did on the Guilford example. The charts now show LightGBM's own contributions, as they already did for models with categories, and as the contribution files always have. Predictions and files don't change; the charts of these models do, slightly.
 - **XGBoost no longer fails on the run that builds a locality's streets.** The new frontage, depth and distance columns held numbers stored as objects, which it refuses. Later runs read them from `in/osm/streets.parquet` as numbers, so they worked.

@@ -648,6 +648,16 @@ def process_data(
             'No "sales" merge instructions found. data.process.merge must have exactly two keys: "universe", and "sales"'
         )
 
+    if len(merge_univ) == 0:
+        raise ValueError(
+            "data.process.merge.universe is empty. It must name at least one loaded dataframe of parcels."
+        )
+    if len(merge_sales) == 0:
+        raise ValueError(
+            "data.process.merge.sales is empty. It must name at least one loaded dataframe of sales: OpenAVMKit "
+            "needs sales to work from. If your jurisdiction doesn't publish sale prices, you'll need another source."
+        )
+
     df_univ = _merge_dict_of_dfs(dataframes, merge_univ, settings, required_key="key")
     from openavmkit.condos import apply_deferred_land_share, apply_inherited_fields
     df_univ = apply_deferred_land_share(df_univ, settings, verbose=verbose)
@@ -3164,8 +3174,10 @@ def _enrich_sale_age_days(df: pd.DataFrame, settings: dict) -> pd.DataFrame:
             df["sale_date"], format="%Y-%m-%d", errors="coerce"
         )
     
+    # In seconds: in nanoseconds, the default, an age over 292 years overflows, and one sale
+    # dated in the 1700s stopped the run.
     df.loc[~sale_date_as_datetime.isna(), "sale_age_days"] = (
-        val_date - sale_date_as_datetime
+        pd.Timestamp(val_date).as_unit("s") - sale_date_as_datetime.dt.as_unit("s")
     ).dt.days
     return df
 
