@@ -5,7 +5,7 @@ import pandas as pd
 
 from openavmkit.data import get_hydrated_sales_from_sup, SalesUniversePair
 from openavmkit.synthetic.basic import generate_basic
-from openavmkit.time_adjustment import _interpolate_missing_periods, calculate_time_adjustment, apply_time_adjustment
+from openavmkit.time_adjustment import _interpolate_missing_periods, calculate_time_adjustment, apply_time_adjustment, determine_value_driver
 from openavmkit.utilities.assertions import lists_are_equal
 
 
@@ -307,3 +307,43 @@ def test_the_index_can_be_of_finished_or_land_area_as_the_settings_say():
   settings = {"data": {"process": {"time_adjustment": {"per": {"condos": "impr"}}}}}
   s = _schedule(df, settings, "condos", "Q", False)
   assert abs(s["start_indexed"].iloc[-1] / s["start_indexed"].iloc[0] - 1) < 1e-9
+
+
+def _build_condo_like_sales_df(n_vacant: int = 0, n_rows: int = 40) -> pd.DataFrame:
+  """Sales whose prices per finished area and per land area are about the same, as a condo unit's can be (its land is
+  a small share of its parcel's). Price per finished area rises 1% a sale; land sizes vary, unrelated to price. The
+  first ``n_vacant`` are vacant sales."""
+  df = _build_minimal_sales_df(n_rows)
+  df["valid_sale"] = True
+  df["is_vacant"] = False
+  df["sale_price"] = 200000.0 * 1.01 ** np.arange(n_rows)
+  df["bldg_area_finished_sqft"] = 1000.0
+  df["land_area_sqft"] = np.where(np.arange(n_rows) % 7 < 3, 700.0, 1050.0)
+  df.loc[df.index < n_vacant, "vacant_sale"] = True
+  return df
+
+
+def test_land_drives_value_only_when_many_sales_are_of_vacant_land():
+  # Every sale has a land area; what counts is how many are of vacant land (30% or more).
+  assert determine_value_driver(_build_condo_like_sales_df(), {}) == "impr"
+  assert determine_value_driver(_build_condo_like_sales_df(n_vacant=4), {}) == "impr"
+  assert determine_value_driver(_build_condo_like_sales_df(n_vacant=16), {}) == "land"
+
+
+def test_land_drives_value_counts_teardowns():
+  # A teardown is a vacant sale of a parcel that isn't vacant: it counts, by the sale and not the parcel.
+  df = _build_condo_like_sales_df(n_vacant=16)
+  assert not df["is_vacant"].any() and df["bldg_area_finished_sqft"].gt(0).all()
+  assert determine_value_driver(df, {}) == "land"
+
+
+def test_condo_like_sales_are_indexed_on_finished_area():
+  # Left to choose, the index follows the price per finished area, which is how these prices were made.
+  df = _build_condo_like_sales_df()
+  auto = calculate_time_adjustment(df, settings={}, period="Q")
+  impr = calculate_time_adjustment(df, settings={}, period="Q", per="impr")
+  land = calculate_time_adjustment(df, settings={}, period="Q", per="land")
+  pd.testing.assert_frame_equal(auto, impr)
+  assert not np.allclose(auto["value"], land["value"])
+  # Three sales a quarter are too few, so it's by year: from 2023's median sale to 2025's, 24.5 sales later at 1% each.
+  assert np.isclose(auto["value"].iloc[-1] / auto["value"].iloc[0], 1.01 ** 24.5, rtol=0.001)
