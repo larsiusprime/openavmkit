@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenAVMKit's warnings show again.** Working out a map projection (`get_crs`), which every run does early on, turned off ordinary warnings (`UserWarning`) for the rest of the session, when it meant to hide one of its own. Messages such as a column's values not converting to numbers, or sales that couldn't be time-adjusted, never appeared. You may see warnings that are new to you; no values change.
+
 ## [0.9.0] - 2027-01-01
 
 ### ⚠️ Behavior changes

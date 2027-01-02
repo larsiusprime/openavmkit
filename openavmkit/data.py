@@ -3875,8 +3875,11 @@ def _basic_geo_enrichment(
     if do_latlon:
         t.start("latlon")
         gdf_latlon = gdf.to_crs(get_crs(gdf, "latlon"))
-        gdf["latitude"] = gdf_latlon.geometry.centroid.y
-        gdf["longitude"] = gdf_latlon.geometry.centroid.x
+        with warnings.catch_warnings():
+            # centroids in degrees are what's wanted here
+            warnings.simplefilter("ignore", UserWarning)
+            gdf["latitude"] = gdf_latlon.geometry.centroid.y
+            gdf["longitude"] = gdf_latlon.geometry.centroid.x
         gdf["latitude_norm"] = (gdf["latitude"] - gdf["latitude"].min()) / (
             gdf["latitude"].max() - gdf["latitude"].min()
         )
