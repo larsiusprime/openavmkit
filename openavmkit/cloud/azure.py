@@ -204,11 +204,11 @@ def init_service_azure(
     container_url = cloud_settings.get("azure_storage_container_url")
     container_name = cloud_settings.get("azure_storage_container_name")
     
-    if credentials is None and access == "read_only":
+    if access == "read_only" and (credentials is None or (container_url and not container_name)):
         # Anonymous mode
         if container_url is None:
             if (container_name is not None):
-                raise ValueError("Missing 'azure_storage_container_url' in cloud settings. You have 'azure_storage_container_name', but your access is 'read_only'; you need _url for that, not _name")
+                raise ValueError("Missing 'azure_storage_container_url' in cloud settings. You have 'azure_storage_container_name', which needs AZURE_STORAGE_CONNECTION_STRING in your .env file. Without a login, use _url, not _name")
             raise ValueError("Missing 'azure_storage_container_url' in cloud settings.")
         service = AzureAnonymousService(container_url, access)
     else:

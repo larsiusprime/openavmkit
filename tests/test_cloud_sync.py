@@ -1,11 +1,14 @@
-"""Cloud sync, against a cloud that is a dictionary. Dates are set by hand, so no test waits."""
+"""Where a locality's data comes from, and cloud sync, against a cloud that is a dictionary. Dates are set by hand, so no test waits."""
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from openavmkit.cloud.base import SYNC_BACKUPS, SYNC_RECORD, CloudFile, CloudService
+from openavmkit import examples, pipeline
+from openavmkit.cloud import cloud as clouds
+from openavmkit.cloud.base import SYNC_BACKUPS, SYNC_RECORD, CloudFile, CloudService, SyncConflict
 
 NOW = datetime.now(timezone.utc)
 SETTINGS = "us/nc/place/settings.json"
@@ -59,34 +62,76 @@ def write(path, content, days=0):
 
 
 @pytest.mark.parametrize("access", ["read_only", "read_write"])
-def test_my_edits_survive_a_newer_file_on_the_cloud(local, capsys, access):
+def test_a_file_changed_on_both_sides_stops_it_before_anything_is_copied(local, access):
     cloud = FakeCloud(access)
     cloud.put(SETTINGS, b"original", days=-9)
     cloud.sync()
     write(local, b"my edits", days=1)
+    write(local.parent / "mine.csv", b"new here")
     cloud.put(SETTINGS, b"theirs, newer", days=2)
-    cloud.sync()
+    cloud.put("us/nc/place/theirs.csv", b"new there", days=2)
+    with pytest.raises(SyncConflict, match="keep_mine.*settings.json") as e:
+        cloud.sync()
+    assert e.value.files == ["settings.json"]
     assert local.read_bytes() == b"my edits" and cloud.files[SETTINGS][0] == b"theirs, newer"
-    out = capsys.readouterr().out
-    assert "Changed both here and on the cloud" in out and ("keep_mine" in out) == (access == "read_write")
+    assert cloud.uploads == [] and not (local.parent / "theirs.csv").exists()
 
-    local.unlink()  # as the message says, to take the cloud's
-    cloud.sync()
-    assert local.read_bytes() == b"theirs, newer"
+    cloud.sync(keep_cloud=["settings.json"])
+    assert local.read_bytes() == b"theirs, newer" and backups(local) == [b"my edits"]
+    assert (local.parent / "theirs.csv").exists() and cloud.uploads == (["us/nc/place/mine.csv"] if access == "read_write" else [])
 
 
-def test_their_edits_survive_my_newer_ones_unless_i_say_so(local):
+@pytest.mark.parametrize("keep", [True, ["settings.json"], ["in/settings.json"]])
+def test_keep_mine_replaces_the_clouds(local, keep):
     cloud = FakeCloud()
     cloud.put(SETTINGS, b"original", days=-9)
     cloud.sync()
     cloud.put(SETTINGS, b"theirs", days=1)
     write(local, b"my edits, newer", days=2)
-    cloud.sync()
-    assert cloud.files[SETTINGS][0] == b"theirs"
-    cloud.sync(keep_mine=True)
+    with pytest.raises(SyncConflict):
+        cloud.sync()
+    with pytest.raises(SyncConflict):
+        cloud.sync(keep_mine=["other.json"])
+    cloud.sync(keep_mine=keep)
     assert cloud.files[SETTINGS][0] == b"my edits, newer"
     cloud.sync()
     assert cloud.uploads == [SETTINGS]  # settled
+
+
+def test_keep_mine_without_write_access_keeps_it_until_the_cloud_changes_again(local):
+    cloud = FakeCloud("read_only")
+    write(local, b"mine")
+    cloud.put(SETTINGS, b"theirs", days=-5)
+    cloud.sync(keep_mine=True)
+    cloud.sync()
+    assert local.read_bytes() == b"mine" and cloud.files[SETTINGS][0] == b"theirs"
+    cloud.put(SETTINGS, b"theirs again", days=1)
+    with pytest.raises(SyncConflict):
+        cloud.sync()
+
+
+def test_one_choice_for_some_files_and_another_for_the_rest(local):
+    cloud = FakeCloud()
+    other = local.parent / "parcels.csv"
+    for path in (local, other):
+        write(path, b"mine")
+        cloud.put(f"us/nc/place/{path.name}", b"theirs", days=-5)
+    with pytest.raises(ValueError, match="both"):
+        cloud.sync(keep_mine=True, keep_cloud=True)
+    with pytest.raises(ValueError, match="both"):
+        cloud.sync(keep_mine=["parcels.csv"], keep_cloud=["parcels.csv"])
+    cloud.sync(keep_mine=["settings.json"], keep_cloud=True)
+    assert cloud.files[SETTINGS][0] == b"mine" and other.read_bytes() == b"theirs"
+
+
+def test_the_same_change_on_both_sides_is_no_conflict(local):
+    cloud = FakeCloud()
+    cloud.put(SETTINGS, b"original", days=-9)
+    cloud.sync()
+    write(local, b"agreed", days=1)
+    cloud.put(SETTINGS, b"agreed", days=2)
+    cloud.sync()
+    assert cloud.uploads == []
 
 
 def test_a_change_on_one_side_is_copied_whatever_the_dates_say(local):
@@ -105,58 +150,66 @@ def test_a_change_on_one_side_is_copied_whatever_the_dates_say(local):
     assert cloud.uploads == [SETTINGS]
 
 
-def test_without_a_record_the_newer_wins_and_mine_is_backed_up(local):
+@pytest.mark.parametrize("mine, days", [(b"mine", -5), (b"mine", 5), (b"theirz", 0)])  # older, newer, and alike
+def test_without_a_record_dates_decide_nothing(local, mine, days):
+    """The two were never synced, so neither is known to be the newer version of the other."""
     cloud = FakeCloud()
-    write(local, b"mine", days=-5)
-    cloud.put(SETTINGS, b"theirs, newer", days=0)
+    write(local, mine, days=days)
+    cloud.put(SETTINGS, b"theirs", days=0)
+    with pytest.raises(SyncConflict):
+        cloud.sync()
+    assert local.read_bytes() == mine and cloud.files[SETTINGS][0] == b"theirs"
+
+
+def test_the_same_file_needs_no_record_to_be_in_sync(local):
+    """As in a folder synced by 0.8, where the dates can be far apart."""
+    cloud = FakeCloud()
+    write(local, b"original", days=-3)
+    cloud.put(SETTINGS, b"original", days=-90)
     cloud.sync()
-    assert local.read_bytes() == b"theirs, newer"
-    backups = [p for p in (local.parents[1] / SYNC_BACKUPS).rglob("*") if p.is_file()]
-    assert [(p.name, p.read_bytes()) for p in backups] == [("settings.json", b"mine")]
+    assert cloud.uploads == []
+    write(local, b"my edits", days=-2)
     cloud.sync()
-    assert cloud.uploads == []  # the record and the backup are not synced
+    assert cloud.files[SETTINGS][0] == b"my edits"
 
 
 def backups(local):
     return [p.read_bytes() for p in (local.parents[1] / SYNC_BACKUPS).rglob("*") if p.is_file()]
 
 
-def test_files_taken_to_be_the_same_are_protected_from_then_on(local):
-    """A file uploaded soon after it was edited has the same size and nearly the same date on both sides."""
-    cloud = FakeCloud()
-    write(local, b"original", days=-3)
-    cloud.put(SETTINGS, b"original", days=-2.9)
-    cloud.sync()
-    cloud.put(SETTINGS, b"theirs", days=-1)
-    write(local, b"my edits, newer", days=0)
-    cloud.sync()
-    assert cloud.files[SETTINGS][0] == b"theirs" and local.read_bytes() == b"my edits, newer"
-
-
-def test_a_file_wrongly_taken_to_be_the_same_is_backed_up(local):
-    cloud = FakeCloud()
-    write(local, b"trials 10", days=-3)
-    cloud.put(SETTINGS, b"trials 50", days=-2.9)
-    cloud.sync()
-    cloud.put(SETTINGS, b"theirs", days=-1)
-    cloud.sync()
-    assert local.read_bytes() == b"theirs" and backups(local) == [b"trials 10"]
-
-
 def test_each_cloud_has_its_own_record(local):
-    """An older copy on another cloud isn't a change to the one this folder was synced with."""
-    ours, other = FakeCloud(), FakeCloud(access="read_only", name="other")
+    """A copy on another cloud isn't a change to the one this folder was synced with."""
+    ours, other = FakeCloud(), FakeCloud(name="other")
     write(local, b"latest work", days=-1)
     ours.sync()
     other.put(SETTINGS, b"old", days=-300)
-    other.sync()
-    assert local.read_bytes() == b"latest work"
-    other.put(SETTINGS, b"newer", days=1)
-    other.sync()
-    assert local.read_bytes() == b"newer" and backups(local) == [b"latest work"]
-
+    with pytest.raises(SyncConflict):
+        other.sync()
+    other.sync(keep_cloud=True)
+    assert local.read_bytes() == b"old" and backups(local) == [b"latest work"]
     ours.sync()  # its record was kept: only this side changed
-    assert ours.files[SETTINGS][0] == b"newer"
+    assert ours.files[SETTINGS][0] == b"old"
+
+
+def test_it_says_what_it_will_do_first(local, capsys):
+    cloud = FakeCloud()
+    write(local, b"{}")
+    cloud.put("us/nc/place/geo/new.parquet", b"new", days=0)
+    cloud.upload_file = lambda *_: print("UPLOADING")
+    cloud.sync()
+    out = capsys.readouterr().out
+    assert "ours, folder us/nc/place/, read and write: 1 upload, 1 download" in out
+    assert out.index("download  geo/new.parquet") < out.index("UPLOADING") and "upload    settings.json" in out
+
+
+def test_ignored_files_are_neither_uploaded_nor_downloaded(local):
+    cloud = FakeCloud()
+    write(local.parent / "private.csv", b"mine")
+    (local.parent / "osm").mkdir()
+    write(local.parent / "osm/streets.parquet", b"streets")
+    cloud.put("us/nc/place/big.pdf", b"pdf", days=0)
+    cloud.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=["private.csv", "osm", "*.pdf"])
+    assert cloud.uploads == [] and not (local.parent / "big.pdf").exists()
 
 
 def test_places_are_told_apart_and_hold_no_secrets():
@@ -184,12 +237,12 @@ def test_a_download_that_is_cut_off_changes_nothing(local, cut_off, had_one):
     cloud.put(SETTINGS, b"a longer, newer file", days=0)
     cloud.cut_off = cut_off
     with pytest.raises(OSError):  # ConnectionError is one
-        cloud.sync()
+        cloud.sync(keep_cloud=True)
     assert (local.read_bytes() == b"good") if had_one else not local.exists()
     assert sorted(p.name for p in local.parents[1].iterdir()) == ["in"]  # nothing left behind
 
     cloud.cut_off = None
-    cloud.sync()
+    cloud.sync(keep_cloud=True)
     assert local.read_bytes() == b"a longer, newer file" and cloud.uploads == []
 
 
@@ -198,7 +251,7 @@ def test_a_dry_run_changes_nothing(local):
     write(local, b"mine", days=-5)
     cloud.put(SETTINGS, b"theirs", days=0)
     cloud.put("us/nc/place/geo/new.parquet", b"new", days=0)
-    cloud.sync(dry_run=True)
+    cloud.sync(dry_run=True, keep_cloud=True)
     assert local.read_bytes() == b"mine" and cloud.uploads == []
     assert not (local.parents[1] / SYNC_RECORD).exists() and not (local.parents[1] / SYNC_BACKUPS).exists()
 
@@ -321,3 +374,126 @@ def test_sftp_syncs_the_folders_inside(local, sftp_server, base, folder):
         service.sync_files("us-nc-place", "in", "us/nc/place/", ignore_paths=[])
         assert (remote / "geo/deep/zoning.parquet").read_bytes() == b"rezoned"
         assert service.place() == f"sftp:me@127.0.0.1:{port}/{base}"
+
+
+# The data source: only ever where the user says, whatever the locality is called
+
+COUNTY = "us-nc-guilford"  # an example, and a real county with data of its own
+REMOTE = "us/nc/guilford/settings.json"
+NOTEBOOK = Path(__file__).parents[1] / "notebooks/pipeline/01-assemble.ipynb"
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    """A new computer: an empty locality folder. Downloading the example writes one file, dated now."""
+    def get_example(locality, folder, verbose=False):
+        if not Path(folder, "settings.json").exists():
+            Path(folder, "settings.json").write_text("the public example")
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "in").mkdir()
+    monkeypatch.setattr(examples, "get_example", get_example)
+    for key in ("AZURE_ACCESS", "AZURE_STORAGE_CONNECTION_STRING", "HF_ACCESS", "SFTP_ACCESS"):
+        monkeypatch.delenv(key, raising=False)
+    return tmp_path
+
+
+@pytest.fixture
+def county_cloud(folder, monkeypatch):
+    cloud = FakeCloud()
+    cloud.put(REMOTE, b"the county's own", days=-5)
+    (folder / "cloud.json").write_text(json.dumps({"type": "azure", "access": "read_write"}))
+    monkeypatch.setattr(clouds, "init", lambda *_, **__: cloud)
+    return cloud
+
+
+@pytest.mark.parametrize("source", [None, "", "cloud"])
+def test_it_has_to_be_said(folder, source):
+    with pytest.raises(ValueError, match="(?s)example.*my_cloud.*local"):
+        pipeline.get_data(COUNTY, source)
+    assert not list((folder / "in").iterdir())
+
+
+def test_a_county_that_is_an_example_gets_its_own_data_on_a_new_computer(folder, county_cloud):
+    """The example was downloaded first, looked newer, and was uploaded over the county's data."""
+    pipeline.get_data(COUNTY, "my_cloud")
+    assert (folder / "in/settings.json").read_text() == "the county's own"
+    assert county_cloud.files[REMOTE][0] == b"the county's own" and county_cloud.uploads == []
+
+
+def test_the_example_never_replaces_a_countys_data(folder, county_cloud):
+    """Even in a folder that the example was downloaded to before."""
+    settings = json.loads((folder / "cloud.json").read_text())
+    (folder / "cloud.json").unlink()
+    pipeline.get_data(COUNTY, "example")
+    (folder / "cloud.json").write_text(json.dumps(settings))
+    with pytest.raises(ValueError, match="cloud.json"):
+        pipeline.get_data(COUNTY, "example")
+    with pytest.raises(SyncConflict):
+        pipeline.get_data(COUNTY, "my_cloud")
+    assert county_cloud.files[REMOTE][0] == b"the county's own" and county_cloud.uploads == []
+
+
+def test_a_copy_of_an_example_can_start_a_cloud_of_your_own(folder, county_cloud):
+    county_cloud.files.clear()
+    (folder / "in/settings.json").write_text("from the example")
+    (folder / "in" / examples._RECORD).write_text("{}")
+    pipeline.get_data(COUNTY, "my_cloud")
+    assert county_cloud.uploads == [REMOTE]
+
+
+def test_the_example_is_only_for_examples(folder):
+    with pytest.raises(ValueError, match="isn't one"):
+        pipeline.get_data("us-zz-nowhere", "example")
+
+
+def test_my_cloud_needs_a_cloud(folder):
+    with pytest.raises(FileNotFoundError, match="cloud.json"):
+        pipeline.get_data(COUNTY, "my_cloud")
+    assert not list((folder / "in").iterdir())
+
+
+def test_local_touches_nothing(folder, county_cloud):
+    with pytest.raises(FileNotFoundError, match="settings.json"):
+        pipeline.get_data(COUNTY, "local")
+    (folder / "in/settings.json").write_text("mine")
+    pipeline.get_data(COUNTY, "local")
+    assert (folder / "in/settings.json").read_text() == "mine" and county_cloud.uploads == []
+
+
+def test_the_notebook_does_not_choose_for_you():
+    cells = ["".join(c["source"]) for c in json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"]
+    assert "data_source = None" in cells[0].splitlines()
+    assert [c for c in cells if "get_example(" in c or "cloud_sync(" in c] == []
+
+
+@pytest.mark.parametrize("env, said, result", [
+    (None, None, "has to say"), ("read_write", None, "has to say"), (None, "write", "has to say"),
+    ("read_only", "read_write", "says read_only"), (None, "read_write", "read_write"), ("read_write", "read_only", "read_only"),
+])
+def test_each_locality_says_whether_it_may_upload(folder, monkeypatch, env, said, result):
+    """The .env file covers every locality, so it can't be what allows one to upload."""
+    pytest.importorskip("azure.storage.blob")
+    monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING",
+                       "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=c2VjcmV0;EndpointSuffix=core.windows.net")
+    if env:
+        monkeypatch.setenv("AZURE_ACCESS", env)
+    settings = {"type": "azure", "azure_storage_container_name": "data"} | ({"access": said} if said else {})
+    if result in ("read_only", "read_write"):
+        service = clouds.init(False, settings)
+        assert service.access == result and service.write == (result == "read_write")
+    else:
+        with pytest.raises(ValueError, match=result):
+            clouds.init(False, settings)
+
+
+@pytest.mark.parametrize("logged_in", [True, False])
+def test_a_public_container_can_be_read_with_or_without_a_login_for_another(folder, monkeypatch, logged_in):
+    pytest.importorskip("azure.storage.blob")
+    if logged_in:
+        monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING",
+                           "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=c2VjcmV0;EndpointSuffix=core.windows.net")
+    settings = {"type": "azure", "access": "read_only", "azure_storage_container_url": "https://other.blob.core.windows.net/public"}
+    assert clouds.init(False, settings).place() == "azure:other.blob.core.windows.net/public"
+    with pytest.raises(ValueError):
+        clouds.init(False, settings | {"access": "read_write"})

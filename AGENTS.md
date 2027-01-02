@@ -213,15 +213,17 @@ If its column names can't be known ahead of time (they depend on the user's ids 
 
 `get_example` ([openavmkit/examples.py](openavmkit/examples.py)) gives users an example's settings, which are in git, and its data, which is in public storage. `manifest.json`, beside the settings, pins the data's version and every file's checksum, so each release uses the data it was tested with.
 
+**Nothing in the notebooks can change what users get.** That takes a PR and, for data, the `publish` command below. Where a locality's data comes from is always what the user says in `data_source`: never work it out from the locality's name, which is also that of a real county with data of its own.
+
 **To change only settings** (the data needs no new version):
 
 1. Edit `openavmkit/resources/examples/<slug>/settings.json`, not the copy in `notebooks/pipeline/data/<slug>/in/`.
-2. Run the `get_example` cell of `01-assemble.ipynb`. It updates the copy in `in/`, unless that copy was edited.
+2. Run the `get_data` cell of `01-assemble.ipynb` with `data_source = "example"`. It updates the copy in `in/`, unless that copy was edited.
 3. Run the notebooks, and open a PR. Users get the change with the next release.
 
 **To change data.** Published files are never replaced, so changed data is a new version, named by year and month. Save changes up for a release rather than publishing each one.
 
-1. Put every source file the example uses in one folder: the original files, with the owner columns still in. The build tool reads the owners' names from them to check that none are left elsewhere, so files from a published version won't do. CLE keeps the originals in private storage. Never commit them or put them in a public place.
+1. Put every source file the example uses in one folder: the original files, with the owner columns still in. The build tool reads the owners' names from them to check that none are left elsewhere, so files from a published version won't do. CLE keeps the originals in private storage: to sync them, use `data_source = "my_cloud"` and a locality name of their own, such as `us-nc-guilford_originals`. Never commit them or put them in a public place.
 2. List any new file in `RECIPES` in [tools/build_example.py](tools/build_example.py), and any new column about owners under `drop`.
 3. Build it: `python tools/build_example.py build <slug> 2027-06 --source ORIGINALS --out BUILT`. This also writes the new `manifest.json`.
 4. Read the list it prints of columns that hold owners' names or mailing addresses. Property addresses are expected there.
@@ -231,7 +233,7 @@ If its column names can't be known ahead of time (they depend on the user's ids 
 
 **Also:**
 
-- **Raising `_STREETS_VERSION`:** the examples' street files are then out of date, and `tests/test_examples.py` fails until new ones are published. To make them, for each example: run `01-assemble.ipynb` through the `get_example` and `cloud_sync` cells, delete `in/osm/streets.parquet` and `in/osm/streets.signature.json`, and run the rest (it downloads the streets from OpenStreetMap). Copy the two new files from `in/osm/` to the originals, and follow the steps for changing data.
+- **Raising `_STREETS_VERSION`:** the examples' street files are then out of date, and `tests/test_examples.py` fails until new ones are published. To make them, for each example: run `01-assemble.ipynb` through the `get_data` cell with `data_source = "example"`, delete `in/osm/streets.parquet` and `in/osm/streets.signature.json`, and run the rest without that cell, which would put them back (it downloads the streets from OpenStreetMap). Copy the two new files from `in/osm/` to the originals, and follow the steps for changing data.
 - **Owner details are left out.** `RECIPES` in the build tool lists the columns to drop, and `build` prints any other column that holds owners' names or mailing addresses. Read that list: names also turn up in legal descriptions and under column names that a shapefile cut short.
 - **Keep a version** for as long as a release we support uses it.
 

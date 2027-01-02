@@ -44,9 +44,10 @@ In the second cell, set:
 
 ```python
 locality = "us-nc-guilford"
+data_source = "example"
 ```
 
-Run all cells from the top. The `get_example` cell downloads the input data to `notebooks/pipeline/data/us-nc-guilford/in/`. (The `cloud_sync` cell after it is for cloud storage of your own. It warns that there is no `cloud.json`, which is fine.) Subsequent cells load, enrich, and tag model groups. Watch for the `examine_sup` output near the end — every numeric and categorical field should have sensible non-null counts.
+Run all cells from the top. The `get_data` cell downloads the input data to `notebooks/pipeline/data/us-nc-guilford/in/`. Subsequent cells load, enrich, and tag model groups. Watch for the `examine_sup` output near the end — every numeric and categorical field should have sensible non-null counts.
 
 Now run, in order:
 
@@ -64,7 +65,7 @@ After all four notebooks run cleanly:
 - `data/us-nc-guilford/out/reports/` has ratio study and equity reports
 - The `examine_sup` output shows non-null fields for every parcel, sales correctly partitioned into model groups
 
-If any stage errors out: check the install (re-run `pytest` from the repo root), confirm Python is 3.11, and run the `get_example` cell again: it checks every file it downloaded.
+If any stage errors out: check the install (re-run `pytest` from the repo root), confirm Python is 3.11, and run the `get_data` cell again: it checks every file it downloaded.
 
 **For full reference**, see [notebooks/README.md](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/README.md) for the run-order map and [recipe.md](recipe.md) for what each public function does.
 
@@ -281,7 +282,7 @@ For more sophisticated splits — handling vacant vs. improved sub-types, common
 
 ### B.5 Run notebook 1 (Assemble)
 
-Open [`01-assemble.ipynb`](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/01-assemble.ipynb), set `locality = "<your-slug>"`, and run cells from the top.
+Open [`01-assemble.ipynb`](https://github.com/larsiusprime/openavmkit/blob/master/notebooks/pipeline/01-assemble.ipynb), set `locality = "<your-slug>"` and `data_source = "local"` (or `"my_cloud"`, if you keep the files in [your own cloud storage](getting_started.md#your-own-cloud-storage)), and run cells from the top.
 
 **What to watch for:**
 

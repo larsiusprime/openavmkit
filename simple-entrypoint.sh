@@ -5,6 +5,7 @@ set -e
 
 if [ "$RUN" = "test" ]; then
     # Run all finished notebooks to test them on $LOCALITY, one of the examples: the first downloads its data
+    export DATA_SOURCE=example
     # nbconvert is being used instead of execute because only it has
     # the flag to specify a kernel
     # Flags ensure that the notebook runs on an existing kernel, nbconvert

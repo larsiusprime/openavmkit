@@ -23,11 +23,8 @@ That's just an example of the format; here are the actual variables that it reco
 
 | Variable Name                     | Description                                                                                                                                                             |
 |-----------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `AZURE_ACCESS`                    | The type of access your azure account has.<br>Legal values are: `read_only`, `read_write`.                                                                              |
 | `AZURE_STORAGE_CONNECTION_STRING` | The connection string for the Azure storage account                                                                                                                     |
-| `HF_ACCESS`                       | The type of access your huggingface account has.<br>Legal values are: `read_only`, `read_write`.                                                                        |
 | `HF_TOKEN`                        | The Hugging Face API token                                                                                                                                              |
-| `SFTP_ACCESS`                     | The type of access your SFTP account has.<br>Legal values are: `read_only`, `read_write`.                                                                               |
 | `SFTP_HOSTNAME`                   | The hostname of the SFTP server                                                                                                                                         |
 | `SFTP_USERNAME`                   | The username for the SFTP server                                                                                                                                        |
 | `SFTP_PASSWORD`                   | The password for the SFTP server                                                                                                                                        |
@@ -36,29 +33,25 @@ That's just an example of the format; here are the actual variables that it reco
 You only need to provide values for the service that you're actually using. For instance, here's what the file might look like if you are using Azure:
 
 ```
-AZURE_ACCESS=read_write
 AZURE_STORAGE_CONNECTION_STRING=<YOUR_AZURE_CONNECTION_STRING>
 ```
 
-To read from a public Azure container, which needs no credentials, use read-only access:
+You don't need any credentials to read from a public Azure container.
 
-```
-AZURE_ACCESS=read_only
-```
+Whether you may upload is set for each locality, in its `cloud.json`, not here. `AZURE_ACCESS`, `HF_ACCESS` and `SFTP_ACCESS`, which earlier versions read from this file for every locality at once, aren't needed any more.
 
-You can't upload your changes and outputs to a container that you have read-only access to.
-
-You don't need any of this for the example localities: `get_example` downloads them by itself. See [Smoke test with sample data](getting_started.md#smoke-test-with-sample-data).
+You don't need any of this for the example localities: with `data_source = "example"`, the first notebook downloads them by itself. See [Smoke test with sample data](getting_started.md#smoke-test-with-sample-data).
 
 If you want to sync with your own cloud storage, you will need to set up your own hosting account and then provide the appropriate credentials in the `.env` file.
 
 ### Per-locality `cloud.json`
 
-Cloud destinations are configured **per locality** in a `cloud.json` file alongside the locality's `settings.json`, at `notebooks/pipeline/data/<locality>/cloud.json`. This file selects which cloud service the locality syncs with and supplies the (non-sensitive) destination identifiers. Sensitive credentials still live in `.env` — never put them here, since `cloud.json` may itself be synced to the cloud.
+Cloud destinations are configured **per locality** in a `cloud.json` file alongside the locality's `settings.json`, at `notebooks/pipeline/data/<locality>/cloud.json`. It's used when `data_source` is `"my_cloud"` in the first notebook. This file selects which cloud service the locality syncs with, says whether you may upload, and supplies the (non-sensitive) destination identifiers. Sensitive credentials still live in `.env` — never put them here.
 
 | Key                              | Cloud type    | Required for | Description                                                                                       |
 |----------------------------------|---------------|--------------|---------------------------------------------------------------------------------------------------|
 | `type`                           | (any)         | always       | Which cloud service this locality uses. One of `azure`, `huggingface`, `sftp`.                    |
+| `access`                         | (any)         | always       | `read_only` to only download, or `read_write` to upload your changes too. For this locality only.  |
 | `azure_storage_container_name`   | `azure`       | `read_write` | Name of the Azure storage container.                                                              |
 | `azure_storage_container_url`    | `azure`       | `read_only`  | URL of the Azure storage container (used for anonymous read-only access).                         |
 | `hf_repo_id`                     | `huggingface` | always       | The Hugging Face repository ID, e.g. `<your-org>/<your-repo>`.                                    |
@@ -69,6 +62,7 @@ Example `cloud.json` for a locality syncing with a public Azure container (read-
 ```json
 {
     "type": "azure",
+    "access": "read_only",
     "azure_storage_container_url": "https://<your-account>.blob.core.windows.net/<your-container>"
 }
 ```
@@ -78,6 +72,7 @@ Example for Azure read-write to your own container:
 ```json
 {
     "type": "azure",
+    "access": "read_write",
     "azure_storage_container_name": "<your-container-name>"
 }
 ```
@@ -87,6 +82,7 @@ Example for Hugging Face:
 ```json
 {
     "type": "huggingface",
+    "access": "read_write",
     "hf_repo_id": "<your-org>/<your-repo>"
 }
 ```

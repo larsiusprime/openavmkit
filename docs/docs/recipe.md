@@ -22,12 +22,14 @@ By looking into `openavmkit/pipeline.py`, you’ll find the list of **public fun
 		- Initialize the notebook environment for a specific locality.
 	- `load_settings()`:
 		- Load and return the settings dictionary for the locality.
+	- `get_data()`:
+		- Get the locality's input data from the source you name: one of our examples, your own cloud storage, or the files you already have.
 	- `list_examples()`:
 		- The example localities that `get_example()` can download.
 	- `get_example()`:
 		- Put an example locality's settings and data in its input folder.
 	- `cloud_sync()`:
-		- Synchronize local files to cloud storage.
+		- Synchronize the input folder with your own cloud storage.
 	- `from_checkpoint()`:
 		- Read cached data from a checkpoint file or generate it via a function.
 	- `write_checkpoint()`:
