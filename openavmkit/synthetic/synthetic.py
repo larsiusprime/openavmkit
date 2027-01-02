@@ -141,10 +141,10 @@ def make_geo_blocks(
     )
     gdf = gpd.GeoDataFrame(data=blocks, geometry="geometry", crs="EPSG:4326")
     # We supress this warning because actually we DO want the centroid in latitude/longitude here!
-    warnings.filterwarnings("ignore", category=UserWarning, append=True)
-    gdf["latitude"] = gdf["geometry"].centroid.y
-    gdf["longitude"] = gdf["geometry"].centroid.x
-    warnings.filterwarnings("default", category=UserWarning, append=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        gdf["latitude"] = gdf["geometry"].centroid.y
+        gdf["longitude"] = gdf["geometry"].centroid.x
     gdf = gdf.to_crs(crs)
     return gdf
 

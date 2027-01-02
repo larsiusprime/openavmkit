@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **Census error messages no longer show your API key.** A failed download's message could hold the web address it asked for, key included.
+- **OpenAVMKit's warnings show again.** Working out a map projection (`get_crs`), which every run does early on, turned off ordinary warnings (`UserWarning`) for the rest of the session, when it meant to hide one of its own. Messages such as a column's values not converting to numbers, or sales that couldn't be time-adjusted, never appeared. You may see warnings that are new to you; no values change.
 
 ## [0.9.0] - 2027-01-01
 

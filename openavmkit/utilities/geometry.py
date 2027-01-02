@@ -84,11 +84,12 @@ def get_crs(gdf: gpd.GeoDataFrame, projection_type: str) -> pyproj.CRS:
 
     # Calculate the centroid of the entire GeoDataFrame
 
-    # supress user warning:
-    warnings.filterwarnings("ignore", category=UserWarning)
-
-    # get centroid:
-    lon, lat = gdf.centroid.x.mean(), gdf.centroid.y.mean()
+    with warnings.catch_warnings():
+        # geopandas warns that centroids in degrees are approximate, which is close enough to center a projection.
+        # Only here: a filter set without catch_warnings stays on, and hides every later warning.
+        warnings.simplefilter("ignore", UserWarning)
+        centroids = gdf.centroid
+    lon, lat = centroids.x.mean(), centroids.y.mean()
 
     return get_crs_from_lat_lon(lat, lon, projection_type)
 
@@ -645,9 +646,9 @@ def clean_geometry(gdf: gpd.GeoDataFrame, ensure_polygon: bool=True, target_crs:
     gdf = ensure_geometries(gdf, crs=gdf.crs)
 
     # Drop null geometries
-    warnings.filterwarnings("ignore", "GeoSeries.notna", UserWarning)
-    gdf = gdf[gdf.geometry.notna()]
-    warnings.filterwarnings("default", "GeoSeries.notna", UserWarning)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "GeoSeries.notna", UserWarning)
+        gdf = gdf[gdf.geometry.notna()]
 
     # Fix invalid geometries using buffer(0)
     gdf["geometry"] = gdf["geometry"].apply(
