@@ -3,7 +3,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [0.9.0] - 2027-01-02
+## [0.9.0] - 2027-01-01
 
 ### ⚠️ Behavior changes
 
