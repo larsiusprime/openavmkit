@@ -1324,6 +1324,7 @@ Post-merge reconciliation rules. After sales and universe data are merged, these
 - **Default** — empty dict `{}`
 - **Source** — `_merge_dict_of_dfs` in [openavmkit/data.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/data.py)
 - **When to use** — your sales and universe both carry overlapping fields and you need deterministic precedence rules.
+- **Which merges it applies to** — both the universe merge and the sales merge. A rule is skipped in a merge that doesn't have its field or its dataframes. A field or dataframe that wasn't loaded at all is an error.
 
 ### 5.3 `data.process.invalid_sales.enabled`
 
