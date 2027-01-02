@@ -516,7 +516,9 @@
 				"__2": "For spatial joins, provide a list of strings and/or objects for your geometry. Strings are interpreted as the IDs of loaded shapefiles. Objects must have these keys: 'id', and 'predicate', where 'predicate' is the name of the spatial join function to use. By default these shapefiles will be 'stamped' directly onto your parcel layer",
 				"census": {
 					"enabled": true,
-					"fips": "37081"
+					"fips": "37081",
+					"__skip_without_key": "So that the example runs before you have a Census API key. Leave it out of your own locality's settings: a run without the key then stops and says so",
+					"skip_without_key": true
 				},
 				"geometry": [
 					"census_tracts",

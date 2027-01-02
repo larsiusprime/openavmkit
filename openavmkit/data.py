@@ -26,6 +26,7 @@ import gc
 import json
 import math
 import os
+import re
 from datetime import date
 
 import tempfile
@@ -109,6 +110,7 @@ from openavmkit.utilities.settings import (
 )
 
 from openavmkit.utilities.census import (
+    CensusUnavailable,
     get_creds_from_env_census,
     init_service_census,
     match_to_census_blockgroups,
@@ -1279,6 +1281,7 @@ def _enrich_data(
 
     df_sales = sup.sales
     df_univ = sup.universe
+    census_missing = None
 
     if s_enrich is not None:
 
@@ -1297,9 +1300,12 @@ def _enrich_data(
         
         # handle Census enrichment for universe if enabled
         if "census" in s_enrich:
-            df_univ = _enrich_df_census(
-                df_univ, s_enrich.get("census", {}), verbose=verbose
-            )
+            try:
+                df_univ = _enrich_df_census(
+                    df_univ, s_enrich.get("census", {}), verbose=verbose
+                )
+            except CensusUnavailable as e:
+                census_missing = _census_or_stop(e, s_enrich["census"])
 
         # handle distance enrichment for universe if enabled
         if "distances" in s_enrich:
@@ -1373,6 +1379,9 @@ def _enrich_data(
     sup.set("universe", df_univ)
     sup.set("sales", df_sales)
 
+    if census_missing is not None:
+        print(f"\n⚠️ {census_missing}")
+
     return sup
 
 
@@ -1421,11 +1430,36 @@ def _stamp_census_regions(
     return df
 
 
+def _census_or_stop(error: CensusUnavailable, census_settings: dict) -> str:
+    """Stop the run because the Census data is missing or, if the settings allow that, say so and return a reminder."""
+    path = "data.process.enrich.census"
+    if census_settings.get("optional", False) or (error.no_key and census_settings.get("skip_without_key", False)):
+        reminder = (
+            f"This run has no Census data (incomes, rents, population, and the census tract and block group it adds): {error}. "
+            "Models that list those fields leave them out, so values can differ from a run that has them."
+        )
+        print(f"⚠️ {reminder}")  # printed, since warnings can be switched off without anyone meaning to
+        return reminder
+    if error.no_key:
+        fix = "Get a free key at https://api.census.gov/data/key_signup.html and add CENSUS_API_KEY=your_key to your .env file"
+    else:
+        fix = "Run this again later if the Census servers are down"
+    raise CensusUnavailable(
+        f"Census data is turned on, but {error}.\n"
+        f"- {fix}.\n"
+        f'- Or set "enabled": false in {path} to leave Census data out.\n'
+        f'- Or set "optional": true in {path} to go on without it whenever it can\'t be had. Values can then differ from run to run.',
+        no_key=error.no_key,
+    ) from error
+
+
 def _enrich_df_census(
     df_in: pd.DataFrame | gpd.GeoDataFrame, census_settings: dict, verbose: bool = False
 ) -> pd.DataFrame | gpd.GeoDataFrame:
     """Enrich a DataFrame with Census data by performing a spatial join with Census block
     groups.
+
+    Raises CensusUnavailable if the data can't be had, and ValueError for a mistake in the settings.
     """
     if not census_settings.get("enabled", False):
         if verbose:
@@ -1435,7 +1469,19 @@ def _enrich_df_census(
     if verbose:
         print("Enriching with Census data...")
 
-    df_out = get_cached_df(df_in, "census", "key", census_settings)
+    fips_code = census_settings.get("fips")
+    if not isinstance(fips_code, str) or not re.fullmatch(r"[0-9]{5}", fips_code):
+        raise ValueError(
+            "data.process.enrich.census.fips has to be the county's 5-digit FIPS code (state and county), in quotes, "
+            f'such as "37081". It is {"missing" if fips_code is None else repr(fips_code)}.'
+        )
+    year = census_settings.get("year", 2022)
+    if type(year) is not int:
+        raise ValueError(f"data.process.enrich.census.year has to be a whole number, such as 2022. It is {year!r}.")
+
+    # Whether the run may go on without the data doesn't change the data
+    signature = {k: v for k, v in census_settings.items() if k not in ("optional", "skip_without_key")}
+    df_out = get_cached_df(df_in, "census", "key", signature)
     if df_out is not None:
         if verbose:
             print("--> found cached data")
@@ -1443,88 +1489,55 @@ def _enrich_df_census(
 
     df = df_in.copy()
 
-    # try:
-    # Get Census credentials and initialize service
+    if not isinstance(df, gpd.GeoDataFrame):
+        raise CensusUnavailable("the parcels have no geometry to match to block groups")
+
     creds = get_creds_from_env_census()
     if creds is None:
-        warnings.warn("Failed to get census credentials, skipping census enrichment")
-        return df_in
+        raise CensusUnavailable("there is no CENSUS_API_KEY in the environment or the .env file", no_key=True)
     census_service = init_service_census(creds)
 
-    # Get FIPS code from settings
-    fips_code = census_settings.get("fips", "")
-    if not fips_code:
-        warnings.warn(
-            "Census enrichment enabled but no FIPS code provided in settings"
-        )
-        return df
-
-    year = census_settings.get("year", 2022)
     if verbose:
         print("Getting Census Data...")
 
-    # The Census API can return non-JSON (HTML error pages, rate-limit responses,
-    # transient 5xx) which crashes deep inside the `census` package. Don't let
-    # that take down the whole assembly run — warn and skip, leaving downstream
-    # to handle missing Census fields gracefully.
     progress.report("census", message="Downloading census figures and block groups", sub=0.0, part="census")
-    try:
-        census_data, census_boundaries = census_service.get_census_data_with_boundaries(
-            fips_code=fips_code, year=year, census_settings=census_settings
-        )
-    except Exception as e:
-        warnings.warn(
-            f"Census API call failed ({type(e).__name__}: {e}); "
-            f"skipping Census enrichment. Re-run to retry, or set "
-            f"data.process.enrich.census.enabled=false to silence."
-        )
-        return df_in
+    census_data, census_boundaries = census_service.get_census_data_with_boundaries(
+        fips_code=fips_code, year=year, census_settings=census_settings
+    )
 
-    # Spatial join with universe data only
-    if not isinstance(df, gpd.GeoDataFrame):
-        warnings.warn("DataFrame is not a GeoDataFrame, skipping Census enrichment")
-        return df
+    field_map = census_service.get_census_map(census_settings)
+    census_cols_to_keep = ["std_geoid"] + [field_map[key] for key in field_map]
 
-    try:
-        field_map = census_service.get_census_map(census_settings)
-        census_cols_to_keep = ["std_geoid"] + [field_map[key] for key in field_map]
+    # Filter to columns that actually exist on the boundaries
+    census_cols_to_keep = [
+        col for col in census_cols_to_keep if col in census_boundaries.columns
+    ]
 
-        # Filter to columns that actually exist on the boundaries
-        census_cols_to_keep = [
-            col for col in census_cols_to_keep if col in census_boundaries.columns
-        ]
+    progress.report("census", message="Finding each parcel's block group", sub=0.7, part="census")
+    census_boundaries_subset = census_boundaries[
+        ["geometry"] + census_cols_to_keep
+    ].copy()
 
-        progress.report("census", message="Finding each parcel's block group", sub=0.7, part="census")
-        census_boundaries_subset = census_boundaries[
-            ["geometry"] + census_cols_to_keep
-        ].copy()
+    # Every ACS code for a figure it doesn't give (-666666666, -999999999, ...) as missing: only the first
+    # was caught, so the others went in as a real, hugely negative income or rent.
+    census_boundaries_subset = null_jam_values(
+        census_boundaries_subset, [c for c in census_cols_to_keep if c != "std_geoid"]
+    )
 
-        # Every ACS code for a figure it doesn't give (-666666666, -999999999, ...) as missing: only the first
-        # was caught, so the others went in as a real, hugely negative income or rent.
-        census_boundaries_subset = null_jam_values(
-            census_boundaries_subset, [c for c in census_cols_to_keep if c != "std_geoid"]
-        )
+    if verbose:
+        print("Performing spatial join with Census Data...")
 
-        if verbose:
-            print("Performing spatial join with Census Data...")
+    df = match_to_census_blockgroups(
+        gdf=df,
+        census_gdf=census_boundaries_subset,
+        join_type="left",
+        nearest_m=float(census_settings.get("nearest_m", 0) or 0),
+    )
+    if census_settings.get("stamp_regions", True):
+        df = _stamp_census_regions(df)
+    df = df.drop(columns="std_geoid", errors="ignore")
 
-        df = match_to_census_blockgroups(
-            gdf=df,
-            census_gdf=census_boundaries_subset,
-            join_type="left",
-            nearest_m=float(census_settings.get("nearest_m", 0) or 0),
-        )
-        if census_settings.get("stamp_regions", True):
-            df = _stamp_census_regions(df)
-        df = df.drop(columns="std_geoid", errors="ignore")
-    except Exception as e:
-        warnings.warn(
-            f"Census enrichment failed after fetch ({type(e).__name__}: {e}); "
-            f"returning unenriched universe."
-        )
-        return df_in
-
-    write_cached_df(df_in, df, "census", "key", census_settings)
+    write_cached_df(df_in, df, "census", "key", signature)
 
     return df
 
