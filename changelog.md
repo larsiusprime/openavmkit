@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **SHAP charts no longer fail on LightGBM models with no categories.** `03-model` could stop with `ExplainerError: Additivity check failed`, as it did on the Guilford example. The charts now show LightGBM's own contributions, as they already did for models with categories, and as the contribution files always have. Predictions and files don't change; the charts of these models do, slightly.
 - **XGBoost no longer fails on the run that builds a locality's streets.** The new frontage, depth and distance columns held numbers stored as objects, which it refuses. Later runs read them from `in/osm/streets.parquet` as numbers, so they worked.
 - **`cloud_sync` no longer replaces files you changed.** A newer file on the cloud silently replaced a local one with edits, and a newer local file replaced a colleague's edits on the cloud. Now a file changed in both places is left alone and named; `cloud_sync(locality, keep_mine=True)` uploads yours. Files last synced by an earlier version still go by the newer date, but yours is saved in `cloud_sync_backups/` before it is replaced.
 - **A cloud download that is cut off no longer leaves a broken file.** The broken file was also newer than the cloud's, so the next sync could upload it over the good one.
