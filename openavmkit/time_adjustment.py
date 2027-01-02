@@ -724,9 +724,10 @@ def _crunch_time_adjustment(
 def determine_value_driver(df_in: pd.DataFrame, settings: dict):
     """Determine whether land or improvement drives the value in the modeling group.
 
-    Compares median sale prices per area unit for improved and land properties and returns
-    "land" if the relative difference is small and a significant portion of sales are
-    land; otherwise returns "impr".
+    Compares the median sale prices per finished area and per land area, and returns "land" if
+    they're within 15% of each other and at least 30% of the sales are of vacant land
+    (``vacant_sale``, which includes teardowns); otherwise returns "impr". With only finished
+    areas, or only land areas, it returns that one.
 
     Parameters
     ----------
@@ -772,7 +773,8 @@ def determine_value_driver(df_in: pd.DataFrame, settings: dict):
 
     if perc_delta < 0.15:
         # if the difference between the two values is small, we might favor land
-        perc_land = len(df_land) / len(df)
+        # (not the share with a land area: nearly every sale has one, condo units included)
+        perc_land = df["vacant_sale"].eq(True).mean()
         # if a significant portion of the modeling group is land, we favor land
         if perc_land >= 0.3:
             return "land"

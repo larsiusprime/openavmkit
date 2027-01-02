@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### ⚠️ Behavior changes
+
+- **Time adjustment no longer picks land for groups with few vacant sales.** A model group's index is of price per land area when that's close to its price per finished area and at least 30% of its sales are of vacant land. The second test counted every sale with a land area, which is nearly all of them, so a group of condos could be indexed on its units' small shares of land by coincidence, and get a meaningless index. It now counts vacant sales (`vacant_sale`, teardowns included). **What changes:** only groups that were indexed on land with fewer vacant sales than that; they're now indexed on finished area. On OAK box's synthetic Guilford sample, the average error in condos' time-adjusted prices falls from 27% to 4%. Groups with `data.process.time_adjustment.per`, `from_file` or `borrow` set stay as they are. To pick this up in an existing project, re-run from `02-clean.ipynb` with its checkpoints cleared.
+
 ## [0.9.1] - 2027-01-02
 
 ### ⚠️ Behavior changes

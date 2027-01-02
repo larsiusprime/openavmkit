@@ -333,8 +333,8 @@ Replace OpenAVMKit's built-in time-adjustment engine with a precomputed CSV for 
 
 What a group's index is of: `"impr"` (price per finished area) or `"land"` (price per land area). `"per": {"condos": "impr"}`.
 
-- **Default** — unset: worked out from the group's sales (land when its price per land area is close to its price per finished area and many of its sales are of land; else finished area).
-- **When to use** — when the automatic choice is wrong: condo units, whose land is a small share of a shared parcel's, can be indexed on land and give a meaningless index.
+- **Default** — unset: worked out from the group's sales (land when its price per land area is within 15% of its price per finished area and at least 30% of its sales are of vacant land, teardowns included; else finished area).
+- **When to use** — when the automatic choice is wrong for a group. (Before 0.9.2, condo units, whose land is a small share of a shared parcel's, could be indexed on land and get a meaningless index.)
 
 ### `data.process.time_adjustment.borrow.<model_group>`
 
