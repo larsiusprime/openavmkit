@@ -622,7 +622,9 @@
                 },
                 "census": {
                     "enabled": true,
-                    "fips": "51730"
+                    "fips": "51730",
+                    "__skip_without_key": "So that the example runs before you have a Census API key. Leave it out of your own locality's settings: a run without the key then stops and says so",
+                    "skip_without_key": true
                 },
                 "area_stats": {
                     "locations": ["ward", "census_tract", "subdivision_name"],

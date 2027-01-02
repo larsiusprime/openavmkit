@@ -160,16 +160,14 @@ To enable US Census enrichment in your locality settings, add the following to y
 
 ```json
 {
-  "process": {
-    "enrich": {
-      "census": {
-        "enabled": true,
-        "year": 2022,
-        "fips": "24510",
-        "fields": [
-          "median_income",
-          "total_pop"
-        ]
+  "data": {
+    "process": {
+      "enrich": {
+        "census": {
+          "enabled": true,
+          "year": 2022,
+          "fips": "24510"
+        }
       }
     }
   }
@@ -180,8 +178,8 @@ Key settings:
 
 - `enabled`: Set to `true` to enable Census enrichment
 - `year`: The Census year to query (default: 2022)
-- `fips`: The 5-digit FIPS code for your locality (state + county)
-- `fields`: List of Census fields to include
+- `fips`: The 5-digit FIPS code for your locality (state + county), in quotes. Required.
+- `optional`: Set to `true` to go on without Census data when it can't be had. By default the run stops, after trying a failed download again a few times. See [advanced_settings.md](advanced_settings.md#44-census-enrichment-dataprocessenrichcensus).
 
 The Census enrichment will automatically join Census block group data to your parcels using spatial joins, adding geographic and demographic information to your dataset.
 

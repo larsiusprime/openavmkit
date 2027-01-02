@@ -7,13 +7,42 @@ parcel universe. Requires a US Census API key — see the configuration docs
 for setup. Activated via ``data.process.enrich.census`` in ``settings.json``.
 """
 import os
-from typing import Tuple
+import re
+import time
+from typing import Callable, Tuple, TypeVar
 import pandas as pd
 import geopandas as gpd
 import requests
-import warnings
 from census import Census
+from census.core import APIKeyError
 from openavmkit.utilities.geometry import get_crs
+
+
+T = TypeVar("T")
+
+CENSUS_ATTEMPTS = 4
+CENSUS_FIRST_WAIT = 10.0  # seconds; each later wait is twice the one before
+CENSUS_TIMEOUT = (30, 120)  # seconds to connect, and to wait for an answer
+
+
+class CensusUnavailable(Exception):
+    """The Census data couldn't be had. ``no_key`` is True if that's because there is no API key."""
+
+    def __init__(self, message: str, no_key: bool = False):
+        super().__init__(message)
+        self.no_key = no_key
+
+
+class _CensusSession(requests.Session):
+    """Gives up on a server that doesn't answer, and raises when it's busy or broken (429, 5xx), which the ``census``
+    package otherwise reports the same way as a mistake in the request."""
+
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", CENSUS_TIMEOUT)
+        response = super().request(method, url, **kwargs)
+        if response.status_code == 429 or response.status_code >= 500:
+            response.raise_for_status()
+        return response
 
 
 class CensusCredentials:
@@ -55,7 +84,27 @@ class CensusService:
             Credentials for the US Census
         """
         self.credentials = credentials
-        self.census_client = Census(credentials.api_key)
+        self.census_client = Census(credentials.api_key, session=_CensusSession())
+
+    def _download(self, download: Callable[[], T], what: str) -> T:
+        """Run a download, waiting and trying again if the failure is the server's or the connection's.
+
+        Raises CensusUnavailable, without the API key that the original error's URL may hold."""
+        wait = CENSUS_FIRST_WAIT
+        for attempt in range(1, CENSUS_ATTEMPTS + 1):
+            try:
+                return download()
+            except Exception as e:
+                if isinstance(e, APIKeyError):
+                    raise CensusUnavailable("the Census doesn't accept your CENSUS_API_KEY: check it for typos") from None
+                reason = " ".join(re.sub(r"<[^>]*>", " ", f"{type(e).__name__}: {e}").split())
+                reason = reason.replace(self.credentials.api_key, "***")[:300]
+                if attempt == CENSUS_ATTEMPTS or not isinstance(e, (requests.RequestException, ConnectionError, TimeoutError)):
+                    tries = f" after {attempt} tries" if attempt > 1 else ""
+                    raise CensusUnavailable(f"couldn't download the {what}{tries} ({reason})") from None
+            print(f"Census download of the {what} failed (try {attempt} of {CENSUS_ATTEMPTS}): {reason}. Trying again in {wait:.0f}s...")
+            time.sleep(wait)
+            wait *= 2
     
     def get_census_tract_data(
         self, fips_code: str, year: int = 2022, census_settings: dict = None
@@ -141,6 +190,9 @@ class CensusService:
             year=year,
         )
 
+        if not data:
+            raise ValueError(f"the Census has no figures for county {fips_code} in {year}: check fips and year")
+
         # Convert to DataFrame
         df = pd.DataFrame(data)
 
@@ -202,9 +254,12 @@ class CensusService:
         }
 
         try:
-            response = requests.get(base_url, params=params)
+            response = requests.get(base_url, params=params, timeout=CENSUS_TIMEOUT)
             response.raise_for_status()
             geojson_data = response.json()
+            if "features" not in geojson_data:
+                # an overloaded server answers "200 OK" with an error in place of the shapes
+                raise requests.RequestException(str(geojson_data.get("error", "the answer holds no shapes")))
 
             # Convert to GeoDataFrame
             gdf = gpd.GeoDataFrame.from_features(geojson_data["features"])
@@ -260,15 +315,19 @@ class CensusService:
             If inputs have wrong types
         ValueError
             If inputs have invalid values
-        requests.RequestException
-            If API requests fail
+        CensusUnavailable
+            If a download fails, after trying again where that may help
         """
         # Get demographic data first
-        census_data = self.get_census_data(fips_code, year, census_settings)
+        census_data = self._download(
+            lambda: self.get_census_data(fips_code, year, census_settings), "census figures"
+        )
         census_data = null_jam_values(census_data, list(self.get_census_map(census_settings).values()))
         if (census_settings or {}).get("tract_fallback", False):
             # A block group's figure the ACS withholds: its tract's, where the tract has one.
-            tracts = self.get_census_tract_data(fips_code, year, census_settings)
+            tracts = self._download(
+                lambda: self.get_census_tract_data(fips_code, year, census_settings), "census tract figures"
+            )
             census_data = fill_from_tracts(
                 census_data, tracts, list(self.get_census_map(census_settings).values())
             )
@@ -276,11 +335,17 @@ class CensusService:
         valid_block_groups = census_data["std_geoid"].unique()
 
         # Get boundary files
-        census_boundaries = self.get_census_blockgroups_shapefile(fips_code)
+        census_boundaries = self._download(
+            lambda: self.get_census_blockgroups_shapefile(fips_code), "block group shapes"
+        )
         # Filter boundaries to only include block groups we have data for
         census_boundaries = census_boundaries[
             census_boundaries["std_geoid"].isin(valid_block_groups)
         ]
+        if census_boundaries.empty:
+            raise CensusUnavailable(
+                f"none of the block group shapes for county {fips_code} match the {year} figures: check fips and year"
+            )
 
         # Merge demographic data with boundaries
         census_boundaries = census_boundaries.merge(
@@ -490,15 +555,9 @@ def get_creds_from_env_census() -> CensusCredentials:
     Returns
     -------
     CensusCredentials
-        Census API credentials
-
-    Raises
-    ------
-    ValueError
-        If required environment variables are missing
+        Census API credentials, or None if CENSUS_API_KEY isn't set
     """
-    api_key = os.getenv("CENSUS_API_KEY")
+    api_key = (os.getenv("CENSUS_API_KEY") or "").strip()
     if not api_key:
-        warnings.warn("Missing Census API key in environment.")
         return None
     return CensusCredentials(api_key)

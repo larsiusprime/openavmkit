@@ -3,6 +3,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### ⚠️ Behavior changes
+
+- **A run stops if it can't get its Census data.** With `data.process.enrich.census` on, a failed download or a missing API key only gave a warning, and the run went on without `median_income`, `median_g_rent`, `median_c_rent`, `total_population`, `census_tract` and `census_block_group`, so two runs of the same locality could give different values. A download that fails because the Census servers are busy or unreachable is now tried 4 times, over about a minute, and gives up on a server that doesn't answer. If it still fails, or there is no key, the run stops and says why. **What to do:** if you have Census data on and no `CENSUS_API_KEY`, add the key or set `"enabled": false`. To go on without the data as before, set `"optional": true`, or `"skip_without_key": true` to allow it only when there is no key, as both examples now do; the run then says so, and again at the end of the step. A missing or wrong `fips` or `year` is an error even then.
+
+### Fixed
+
+- **Census error messages no longer show your API key.** A failed download's message could hold the web address it asked for, key included.
+
 ## [0.9.0] - 2027-01-01
 
 ### ⚠️ Behavior changes

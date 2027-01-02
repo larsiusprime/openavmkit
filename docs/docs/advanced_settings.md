@@ -400,7 +400,10 @@ Pulls building footprints from the Overture Maps dataset and aggregates them ont
 Spatial-joins parcels to US Census block groups and pulls demographic and income variables.
 
 - **Activation** — set both the section and `census.enabled = true`
-- **Requires** — a Census API key (see [config.md](config.md#configuring-us-census-api-access))
+- **Requires** — a Census API key (see [config.md](config.md#configuring-us-census-api-access)), and the county's 5-digit `fips` code, in quotes
+- **If the data can't be had** — a download that fails because the Census servers are busy or unreachable is tried 4 times, over about a minute. If it still fails, or there is no API key, the run stops and says why, because values modeled without these fields would differ from a run that has them. Two settings let it go on instead, with a message that is repeated at the end of the step:
+    - `optional: true` — go on without Census data, whatever the reason it's missing.
+    - `skip_without_key: true` — go on only if there is no API key. The example localities use this, so that they run before you have one. With a key, a failed download still stops the run.
 - **Source** — `_enrich_df_census` in [openavmkit/data.py](https://github.com/larsiusprime/openavmkit/blob/master/openavmkit/data.py)
 - **When to use** — you want neighborhood demographics (median income, etc.) as model features.
 
