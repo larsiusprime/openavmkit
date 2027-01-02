@@ -1,6 +1,6 @@
 {
- "version": "2027-01",
- "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-nc-guilford/2027-01",
+ "version": "2027-01.2",
+ "url": "https://landeconomics.blob.core.windows.net/openavmkit-examples/us-nc-guilford/2027-01.2",
  "credit": "Data from Guilford County, NC, its cities and the state, and © OpenStreetMap contributors (ODbL). Owner details are left out.",
  "streets_version": 3,
  "files": {
@@ -53,8 +53,8 @@
    "sha256": "e9beebf3bdc73eb4f6f3442eb6951f3aab1e309c424e0a51e250aa57ef0f264e"
   },
   "geo/city.parquet": {
-   "bytes": 1152207,
-   "sha256": "0af2a6e952294513e1cc19573c4fb60dc462b1abcdd73b129bca28496ab7dc97"
+   "bytes": 1079918,
+   "sha256": "6b7896c8c84c143a3aeeb9e935c37b71d79b6c131245de651c0fa3f732b78b6e"
   },
   "geo/colleges.parquet": {
    "bytes": 10539,
@@ -81,16 +81,16 @@
    "sha256": "a49ce3d17d0f27ba301198578dbf0414a514f44ccd95810e70c2bb7045b1f5ee"
   },
   "geo/school_district.parquet": {
-   "bytes": 83977,
-   "sha256": "046ee376f4556d1679e23206fe4da6828f453a443996bb9c784edc3d78c9d022"
+   "bytes": 64369,
+   "sha256": "3b271a56b7d097ffb0f71d2ded5a13845464b7a78ddeba08841e1ac6bfcdab54"
   },
   "geo/universities.parquet": {
    "bytes": 16725,
    "sha256": "ffc2baf3bdd020cf793932f067b5c997637d14c3563b1a57de6806ee0a02e84e"
   },
   "geo/zoning.parquet": {
-   "bytes": 7677454,
-   "sha256": "eaebe24037efc14dd8d539ee24adc205c0a15625560c54888b52da098ca18413"
+   "bytes": 7058827,
+   "sha256": "39c25a236f05fd4b0097f1017a03b5be317b14e218d0ef7edb6776fc9c704373"
   },
   "osm/streets.parquet": {
    "bytes": 18240067,
