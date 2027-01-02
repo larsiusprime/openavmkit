@@ -28,6 +28,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Three crashes on rough data and settings:**
+  - One sale dated in the 1700s stopped the run with an `OverflowError` when sale ages were worked out.
+  - An empty `data.process.merge.sales` or `data.process.merge.universe` failed with `'NoneType' object has no attribute 'columns'`. The error now names the setting.
+  - Printing a table with an infinite value, or a duplicate-column warning, failed with a `UnicodeEncodeError` on Windows consoles that don't use UTF-8. Infinity is now written `inf`, not `∞`.
 - **A streets file made on another computer is used, not rebuilt.** `in/osm/streets.parquet` was rebuilt if the parcels' bounds differed from its signature's in even the last digit, which the same parcels can do on another computer.
 - **Street enrichment no longer crashes on small or metric localities.** It failed with a `KeyError` when no parcel had as many as four streets, when no parcel was near a street at all, and in every locality with `locality.units` set to `metric`. All the street columns are now always there: slots with no street have 0 frontage and an `UNKNOWN` name and type. `land_area_somers_ft` is in feet in metric localities too.
 - **lcomp refits when its training data changes, not only when its columns or row count do.** With `use_saved_params`, a saved `lcomp_model.json` was reused whenever the training columns, row count and hyperparameters matched, so a re-run over the same sales with different prices (a new time adjustment) or corrected feature values silently valued every parcel from the old fit. On Berks County, PA, a re-run with time-adjusted prices 18% lower left lcomp's commercial values exactly where they were. The cache key now includes a hash of the training features and sale prices. Existing caches no longer match and are refit once.

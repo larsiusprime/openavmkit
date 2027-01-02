@@ -629,7 +629,7 @@ def get_variable_recommendations(
 
         if duplicates:
             print(
-                f"\n⚠️ WARNING: Found duplicate variables in variables_to_use: {duplicates}"
+                f"\nWARNING: Found duplicate variables in variables_to_use: {duplicates}"
             )
             print(f"Using only the first occurrence of each variable for analysis.")
             variables_to_use = deduped_vars
@@ -638,7 +638,7 @@ def get_variable_recommendations(
     duplicate_cols = df_sales.columns[df_sales.columns.duplicated()].tolist()
     if duplicate_cols:
         print(
-            f"\n⚠️ WARNING: Found duplicate columns in sales DataFrame: {duplicate_cols}"
+            f"\nWARNING: Found duplicate columns in sales DataFrame: {duplicate_cols}"
         )
         print(
             f"This could cause errors in analysis. Keeping only first occurrence of each column."
@@ -648,7 +648,7 @@ def get_variable_recommendations(
     duplicate_cols_univ = df_universe.columns[df_universe.columns.duplicated()].tolist()
     if duplicate_cols_univ:
         print(
-            f"\n⚠️ WARNING: Found duplicate columns in universe DataFrame: {duplicate_cols_univ}"
+            f"\nWARNING: Found duplicate columns in universe DataFrame: {duplicate_cols_univ}"
         )
         print(
             f"This could cause errors in analysis. Keeping only first occurrence of each column."
@@ -4320,21 +4320,21 @@ def _prepare_ds(
                 deduped_vars.append(var)
 
         if duplicates:
-            print(f"\n⚠️ WARNING: Found duplicate variables in ind_vars: {duplicates}")
+            print(f"\nWARNING: Found duplicate variables in ind_vars: {duplicates}")
             print(f"Using only the first occurrence of each variable to avoid errors.")
             ind_vars = deduped_vars
 
     # Check for duplicate columns in DataFrame (e.g., from merges)
     duplicate_cols = df_sales.columns[df_sales.columns.duplicated()].tolist()
     if duplicate_cols:
-        print(f"\n⚠️ WARNING: Found duplicate columns in DataFrame: {duplicate_cols}")
+        print(f"\nWARNING: Found duplicate columns in DataFrame: {duplicate_cols}")
         print(f"This could cause errors. Keeping only first occurrence of each column.")
         df_sales = df_sales.loc[:, ~df_sales.columns.duplicated()]
 
     duplicate_cols_univ = df_universe.columns[df_universe.columns.duplicated()].tolist()
     if duplicate_cols_univ:
         print(
-            f"\n⚠️ WARNING: Found duplicate columns in universe DataFrame: {duplicate_cols_univ}"
+            f"\nWARNING: Found duplicate columns in universe DataFrame: {duplicate_cols_univ}"
         )
         print(f"This could cause errors. Keeping only first occurrence of each column.")
         df_universe = df_universe.loc[:, ~df_universe.columns.duplicated()]
